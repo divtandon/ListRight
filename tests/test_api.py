@@ -255,6 +255,14 @@ def test_categories_come_from_ebay_for_anyone(monkeypatch):
     assert client.get("/categories?q=" + "a" * 101).status_code == 422
 
 
+def test_category_lookups_are_capped_per_visitor(monkeypatch):
+    monkeypatch.setattr(api, "_lookups", api.defaultdict(api.deque))
+    assert all(api.lookup_allowed("1.2.3.4", now=100.0) for _ in range(api.LOOKUPS_PER_WINDOW))
+    assert not api.lookup_allowed("1.2.3.4", now=100.0)
+    assert api.lookup_allowed("5.6.7.8", now=100.0)                               # someone else
+    assert api.lookup_allowed("1.2.3.4", now=100.0 + api.LOOKUP_WINDOW_S + 1)     # later
+
+
 def test_details_check_the_category_and_the_vector(monkeypatch):
     seen = {}
 

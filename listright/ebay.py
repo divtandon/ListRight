@@ -63,6 +63,19 @@ def simplify(aspects: list[dict]) -> dict:
 
 _token: tuple[str, float] | None = None
 _lock = threading.Lock()
+DAILY_BUDGET = 4000  # eBay allows the Taxonomy API 5,000 calls a day; past this, work offline until tomorrow
+_spent: list = [time.strftime("%Y-%m-%d"), 0]
+
+
+def spend() -> None:
+    """Count one eBay call against today's budget. shortcut: per server process, resets on restart."""
+    with _lock:
+        today = time.strftime("%Y-%m-%d")
+        if _spent[0] != today:
+            _spent[:] = [today, 0]
+        if _spent[1] >= DAILY_BUDGET:
+            raise Unavailable("today's eBay budget is used up")
+        _spent[1] += 1
 
 
 def token() -> str:
@@ -119,19 +132,25 @@ def search_names(text: str, k: int = 3) -> list[dict]:
     return [c for score, _, c in sorted(scored, key=lambda s: s[:2], reverse=True)[:k] if score]
 
 
-@lru_cache(maxsize=4096)
 def suggest(text: str, k: int = 3) -> tuple[dict, ...]:
-    """eBay's best leaf categories for a few words, best first."""
-    text = " ".join(text.split())[:100]
+    """eBay's best leaf categories for a few words, best first. Offline word search if eBay can't be asked."""
+    text = " ".join(text.lower().split())[:100]  # "X-wing  Lamp" and "x-wing lamp" share one cache entry
     if not text:
         return ()
     try:
-        found = get(f"{API}/commerce/taxonomy/v1/category_tree/{TREE}/get_category_suggestions?"
-                    f"q={urllib.parse.quote(text)}", token()).get("categorySuggestions", [])
+        return _ask(text)[:k]
     except (Unavailable, OSError, ValueError):
-        return tuple(search_names(text, k))
+        return tuple(search_names(text, k))  # not cached: eBay is asked again next time
+
+
+@lru_cache(maxsize=4096)
+def _ask(text: str) -> tuple[dict, ...]:
+    tok = token()
+    spend()
+    found = get(f"{API}/commerce/taxonomy/v1/category_tree/{TREE}/get_category_suggestions?"
+                f"q={urllib.parse.quote(text)}", tok).get("categorySuggestions", [])
     leaves = categories()
-    return tuple(leaves[s["category"]["categoryId"]] for s in found if s["category"]["categoryId"] in leaves)[:k]
+    return tuple(leaves[s["category"]["categoryId"]] for s in found if s["category"]["categoryId"] in leaves)
 
 
 @lru_cache(maxsize=512)
@@ -139,9 +158,11 @@ def aspects(category_id: str) -> dict:
     """The details eBay accepts for a leaf category: name -> {required, mode, multi, values}."""
     if category_id in ours():
         return allowed_values.load()[ours()[category_id]]["aspects"]
+    tok = token()
+    spend()
     try:
         data = get(f"{API}/commerce/taxonomy/v1/category_tree/{TREE}/get_item_aspects_for_category?"
-                   f"category_id={urllib.parse.quote(category_id)}", token())
+                   f"category_id={urllib.parse.quote(category_id)}", tok)
     except (OSError, ValueError) as e:
         raise Unavailable("eBay didn't answer") from e
     return simplify(data.get("aspects", []))

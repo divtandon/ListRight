@@ -22,7 +22,7 @@ Style are not guessed (measured too weak, docs/results.md).
 """
 
 from dataclasses import dataclass, field
-from functools import cache
+from functools import cache, lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -111,6 +111,12 @@ def prompts(aspect: str, values: list[str], thing: str) -> list[str]:
     return [template.format(value=v.lower(), thing=thing) for v in values]
 
 
+@lru_cache(maxsize=1024)
+def text_vectors(texts: tuple[str, ...]) -> np.ndarray:
+    """embed_texts, remembered: a category's value prompts are the same for every photo."""
+    return embed_texts(list(texts))
+
+
 def pick_category(image_vec: np.ndarray, min_margin: float = MIN_MARGIN) -> Pick:
     names = list(CATEGORY_WORDS)
     vecs = embed_texts([f"a photo of a {CATEGORY_WORDS[c]}" for c in names])
@@ -121,7 +127,7 @@ def pick_aspect(image_vec: np.ndarray, category: str, aspect: str, values: list[
                 min_margin: float = MIN_MARGIN) -> Pick:
     if not values:
         return Pick(None, 0.0, 0.0, None)  # free-text aspect: nothing allowed to pick from
-    vecs = embed_texts(prompts(aspect, values, CATEGORY_WORDS.get(category, "item")))
+    vecs = text_vectors(tuple(prompts(aspect, values, CATEGORY_WORDS.get(category, "item"))))
     if aspect == "Color":
         pick = choose_trained(image_vec, vecs, values, "color") or choose(image_vec, vecs, values, min_margin)
         if pick.value is None and "Multicolor" in values and "Multicolor" not in pick.options:

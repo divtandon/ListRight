@@ -9,6 +9,7 @@ Run locally: uvicorn listright.api:app --port 8000   (docs at http://localhost:8
 import asyncio
 import base64
 import threading
+from collections import defaultdict, deque
 import io
 import json
 import logging
@@ -209,10 +210,31 @@ Value = Annotated[str, Field(max_length=100)]  # an eBay value
 CategoryId = Annotated[str, Field(pattern=r"^\d{1,9}$")]  # an eBay leaf category id
 
 
+LOOKUPS_PER_WINDOW, LOOKUP_WINDOW_S = 60, 600  # per visitor: plenty for typing, too few to drain eBay's quota
+_lookups: dict[str, deque] = defaultdict(deque)
+_lookups_lock = threading.Lock()
+
+
+def lookup_allowed(ip: str, now: float | None = None) -> bool:
+    """shortcut: in-memory, per server process, like the login limit; move to Redis with several servers."""
+    now = now or time.time()
+    with _lookups_lock:
+        q = _lookups[ip]
+        while q and q[0] < now - LOOKUP_WINDOW_S:
+            q.popleft()
+        if len(q) >= LOOKUPS_PER_WINDOW:
+            return False
+        q.append(now)
+        return True
+
+
 @app.get("/categories")
-def find_categories(q: str = Query(min_length=1, max_length=100), user: int = Depends(auth.user_or_guest)):
-    """eBay's categories for a few words ("x-wing lamp"), best first: the page asks as the seller types."""
-    # shortcut: guests may call this too (the sample needs it); answers are cached, eBay allows 5,000 calls a day
+def find_categories(request: Request, q: str = Query(min_length=1, max_length=100),
+                    user: int = Depends(auth.user_or_guest)):
+    """eBay's categories for a few words ("x-wing lamp"), best first: the page asks as the seller types.
+    Guests may ask too (the sample needs it): each visitor is capped, and ebay.py caps the whole day."""
+    if not lookup_allowed(auth.client_ip(request)):
+        return list(ebay.search_names(q))  # over the limit: the offline list, no eBay call
     return list(ebay.suggest(q))
 
 
@@ -222,7 +244,7 @@ class DetailsRequest(BaseModel):
 
 
 @app.post("/details")
-def details(req: DetailsRequest, user: int = Depends(auth.user_or_guest)):
+async def details(req: DetailsRequest, user: int = Depends(auth.user_or_guest)):
     """The details eBay accepts for the chosen category, with ListRight's picks from the photo."""
     if req.category_id not in ebay.categories():
         raise HTTPException(422, "not an eBay leaf category")
@@ -230,10 +252,15 @@ def details(req: DetailsRequest, user: int = Depends(auth.user_or_guest)):
     norm = float(np.linalg.norm(vec))
     if not np.isfinite(vec).all() or norm == 0:
         raise HTTPException(422, "vector must be finite and not all zeros")
-    try:
-        return plain(pipeline.details_for(req.category_id, vec / norm))
-    except ebay.Unavailable:
-        raise HTTPException(503, "eBay's details for this category can't be fetched right now; try again soon")
+    # SigLIP runs here (once per category: its value vectors are cached), so it waits its turn like /analyze.
+    # shortcut: with the Redis queue on, this still runs in the API process, not the worker.
+    if busy.locked():
+        raise HTTPException(503, "busy with another photo; try again in a few seconds")
+    async with busy:
+        try:
+            return plain(await run_in_threadpool(pipeline.details_for, req.category_id, vec / norm))
+        except ebay.Unavailable:
+            raise HTTPException(503, "eBay's details for this category can't be fetched right now; try again soon")
 
 
 class WriteRequest(BaseModel):
