@@ -54,7 +54,11 @@ services:
       S3_PUBLIC_ENDPOINT: http://localhost:8333 # how the browser reaches it (the presigned URL is signed for this)
       S3_ACCESS_KEY: ${LOCAL_S3_ACCESS_KEY:-listright}
       S3_SECRET_KEY: ${LOCAL_S3_SECRET_KEY:-listright-dev-only}
+      EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}          # from .env: category suggestions and details for any item
+      EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
     ports: ["127.0.0.1:8000:8000"]
+    # /details runs SigLIP in the app itself: reuse the laptop's downloaded models, like the worker.
+    volumes: ["${HF_CACHE:-~/.cache/huggingface}:/cache/huggingface"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s

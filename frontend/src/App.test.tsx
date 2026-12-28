@@ -1,29 +1,38 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readable, similarSay, toPhotoPixels, type Draft, type Listing } from './api'
+import { readable, similarSay, toPhotoPixels, type Details, type Draft, type Listing } from './api'
 import App from './App'
-import { DetailRow } from './DetailRow'
+import { DetailRow, TextRow } from './DetailRow'
 
 const match = (id: string, color: string) =>
   ({ item_id: id, item_name: `Gaming Chair ${id}`, brand: 'Umi', color, material: '', style: '', similarity: 0.84 })
 
+const chairs = { id: '54235', name: 'Chairs', path: 'Home & Garden > Furniture > Chairs' }
+const gaming = { id: '171833', name: 'Gaming Chairs', path: 'Video Games & Consoles > Video Game Accessories > Gaming Chairs' }
+const fans = { id: '176937', name: 'Ceiling Fans', path: 'Home & Garden > Lamps, Lighting & Ceiling Fans > Ceiling Fans' }
+
+const colorPick = { value: null, score: 0.11, margin: 0.003, runner_up: 'White', guess: 'Black', options: ['Black', 'White'], likely: null }
 const listing: Listing = {
-  problems: [],
+  problems: [{ code: 'blurry', message: 'Photo looks blurry. Hold the phone still.' }],
   category: { value: 'CHAIR', score: 0.1, margin: 0.04, runner_up: 'SOFA', guess: 'CHAIR', options: ['CHAIR'], likely: null },
-  details: {
-    Type: { value: 'Office Chair', score: 0.1, margin: 0.02, runner_up: 'Accent Chair', guess: 'Office Chair',
-      options: ['Office Chair'], likely: null },
-    Color: { value: null, score: 0.11, margin: 0.003, runner_up: 'White', guess: 'Black', options: ['Black', 'White'], likely: null },
-  },
   matches: [match('B1', 'white'), match('B2', 'Gray'), match('B3', 'White'), match('B4', 'Hunter')],
   values_source: 'eBay Taxonomy API, EBAY_US',
   cutout_jpeg: 'AAAA',
+  caption: 'A black and white office chair in a room.',
+  suggestions: [chairs, gaming],
+  vector: [0.1, 0.2],
 }
-const choices = {
-  CHAIR: { Type: ['Accent Chair', 'Office Chair'], Color: ['Black', 'Gray', 'White'] },
-  SOFA: { Color: ['Black', 'White'] },
+const details: Details = {
+  category: chairs,
+  rows: [
+    { name: 'Brand', required: true, values: [], pick: null },
+    { name: 'Type', required: true, values: ['Accent Chair', 'Office Chair'],
+      pick: { value: null, score: 0.1, margin: 0.02, runner_up: 'Accent Chair', guess: 'Office Chair', options: ['Office Chair'], likely: 'Office Chair' } },
+    { name: 'Color', required: false, values: ['Black', 'Gray', 'White'], pick: colorPick },
+  ],
+  more: ['Material', 'Style'],
 }
 const draft: Draft = { title: 'Black Office Chair', description: 'A black office chair.', used_fallback: false,
   rejected: [{ term: 'durable', where: 'description' }] }
@@ -54,7 +63,7 @@ describe('DetailRow', () => {
   it('asks with both candidates as buttons and confirms the one tapped', async () => {
     const onChange = vi.fn()
     render(<DetailRow name="Color" values={['Black', 'White']} value="" onChange={onChange}
-      pick={listing.details.Color} similar={['White']} />)
+      pick={colorPick} similar={['White']} />)
     expect(screen.getByText('Pick one')).toBeInTheDocument()
     expect(screen.getByText('Similar products say White')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Black' }))
@@ -62,13 +71,13 @@ describe('DetailRow', () => {
   })
 
   it('stamps a detail the seller picked after ListRight was not sure as Confirmed', () => {
-    render(<DetailRow name="Color" values={['Black', 'White']} value="Black" onChange={() => {}} pick={listing.details.Color} />)
+    render(<DetailRow name="Color" values={['Black', 'White']} value="Black" onChange={() => {}} pick={colorPick} />)
     expect(screen.getByText('Confirmed')).toBeInTheDocument()
     expect(screen.queryByText('Pick one')).not.toBeInTheDocument()
   })
 
   it('pre-fills a likely value with a Check stamp, and Confirmed once the seller changes it', () => {
-    const pick = { ...listing.details.Color, likely: 'Black' }
+    const pick = { ...colorPick, likely: 'Black' }
     const { rerender } = render(<DetailRow name="Color" values={['Black', 'White']} value="Black" onChange={() => {}} pick={pick} />)
     expect(screen.getByText('Check')).toBeInTheDocument()
     rerender(<DetailRow name="Color" values={['Black', 'White']} value="White" onChange={() => {}} pick={pick} />)
@@ -76,7 +85,7 @@ describe('DetailRow', () => {
   })
 
   it('offers the short list, at most three, and only eBay values', () => {
-    const pick = { ...listing.details.Color, options: ['Black', 'White', 'Gray', 'Brown', 'Teal'] }
+    const pick = { ...colorPick, options: ['Black', 'White', 'Gray', 'Brown', 'Teal'] }
     render(<DetailRow name="Color" values={['Black', 'White', 'Gray', 'Brown']} value="" onChange={() => {}} pick={pick} />)
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Black', 'White', 'Gray'])
   })
@@ -86,6 +95,19 @@ describe('DetailRow', () => {
     expect(screen.queryByText('Pick one')).not.toBeInTheDocument()
     expect(screen.queryByText(/Similar products say/)).not.toBeInTheDocument()
     expect(screen.getByLabelText('Style')).toHaveValue('')
+  })
+
+  it('says when eBay requires a detail', () => {
+    render(<DetailRow name="Type" values={['Desk Lamp']} value="" onChange={() => {}} required />)
+    expect(screen.getByText('eBay requires it')).toBeInTheDocument()
+  })
+
+  it('takes a typed detail like Brand as text, with no guess', async () => {
+    const onChange = vi.fn()
+    render(<TextRow name="Brand" value="" onChange={onChange} required />)
+    expect(screen.getByLabelText(/Brand/)).toHaveAttribute('placeholder', 'Brand, or Unbranded')
+    await userEvent.type(screen.getByLabelText(/Brand/), 'H')
+    expect(onChange).toHaveBeenCalledWith('H')
   })
 
   it('shows a confirmed value as a changeable field', () => {
@@ -105,7 +127,8 @@ describe('App', () => {
       if (route) return routes[route]()
       if (url.includes('/uploads?')) return ok({ enabled: false }) // storage off: photo goes to /analyze
       if (url.endsWith('/auth/refresh')) return ok({ access_token: 'token-1', expires_in: 900 })
-      if (url.endsWith('/choices')) return ok(choices)
+      if (url.includes('/categories?')) return ok([fans])
+      if (url.endsWith('/details')) return ok(details)
       if (url.endsWith('/write')) return ok(draft)
       if (url.endsWith('/listings')) return ok({ id: 1 })
       return analyzeResponse()
@@ -124,27 +147,49 @@ describe('App', () => {
     await user.click(screen.getByRole('button', { name: /Tap the item/ }))
   }
 
-  it('asks about the unsure detail, then writes from the confirmed details only', async () => {
+  it('shows what it saw and eBay\'s categories, asks about unsure details, then writes from confirmed ones only', async () => {
     const user = setup(async () => ok(listing))
     await pickAndTap(user)
-    expect(await screen.findByText('1 detail needs your answer; unanswered ones are left out.')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'What is it?' })).toHaveValue(listing.caption)
+    expect(screen.getByRole('radio', { name: /^Chairs/ })).toBeChecked()
     expect(screen.getByAltText(/cut out onto a white background/)).toBeInTheDocument()
+    expect(screen.getByText('One thing would make this photo better')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Black' }))
+    await user.click(await screen.findByRole('button', { name: 'Black' }))
+    expect(screen.getByRole('button', { name: 'Write title and description' })).toBeDisabled()
+    expect(screen.getByText('Add Brand to continue: eBay requires it.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/Brand/), 'Unbranded')
     await user.click(screen.getByRole('button', { name: 'Write title and description' }))
 
     expect(await screen.findByText('Black Office Chair')).toBeInTheDocument()
     expect(screen.getByText(/Left out because you haven't confirmed it: durable/)).toBeInTheDocument()
     const writeCall = vi.mocked(fetch).mock.calls.find(([u]) => String(u).endsWith('/write'))!
     expect(JSON.parse(String(writeCall[1]?.body))).toEqual({
-      category: 'CHAIR', details: { Type: 'Office Chair', Color: 'Black' }, match_ids: ['B1', 'B2', 'B3', 'B4'],
+      category_id: '54235', details: { Brand: 'Unbranded', Type: 'Office Chair', Color: 'Black' },
+      match_ids: ['B1', 'B2', 'B3', 'B4'],
     })
+    const detailsCall = vi.mocked(fetch).mock.calls.find(([u]) => String(u).endsWith('/details'))!
+    expect(JSON.parse(String(detailsCall[1]?.body))).toEqual({ category_id: '54235', vector: [0.1, 0.2] })
+  })
+
+  it('asks eBay again when the seller corrects what the item is, and picks its best match', async () => {
+    const user = setup(async () => ok(listing))
+    await pickAndTap(user)
+    const what = await screen.findByRole('textbox', { name: 'What is it?' })
+    await user.clear(what)
+    await user.type(what, 'ceiling fan')
+    expect(await screen.findByRole('radio', { name: /^Ceiling Fans/ }, { timeout: 2000 })).toBeChecked()
+    expect(screen.getByText(/ListRight saw/)).toHaveTextContent(listing.caption)
+    const lookup = vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes('/categories?'))!
+    expect(String(lookup[0])).toMatch(/\/categories\?q=ceiling%20fan$/)
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([, init]) =>
+      String(init?.body).includes('"category_id":"176937"'))).toBe(true))
   })
 
   it('sends the tap in photo pixels', async () => {
     const user = setup(async () => ok(listing))
     await pickAndTap(user)
-    await screen.findByRole('heading', { name: 'Check the details' })
+    await screen.findByRole('heading', { name: 'What is it?' })
     const analyzeCall = vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes('/analyze'))!
     expect(String(analyzeCall[0])).toMatch(/\/analyze\?x=\d+&y=\d+$/)
   })
@@ -175,6 +220,7 @@ describe('App', () => {
     const user = setup(async () => ok(listing), loggedOut)
     await user.click(await screen.findByRole('button', { name: /Tap the item/ }))
     await user.click(await screen.findByRole('button', { name: 'Black' }))
+    await user.type(screen.getByLabelText(/Brand/), 'Unbranded')
     await user.click(screen.getByRole('button', { name: 'Write title and description' }))
     expect(await screen.findByText('Black Office Chair')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Save listing/ })).not.toBeInTheDocument()
@@ -205,7 +251,7 @@ describe('App', () => {
       ? new Response(JSON.stringify({ detail: 'session expired' }), { status: 401 })
       : ok(listing)))
     await pickAndTap(user)
-    await screen.findByRole('heading', { name: 'Check the details' })
+    await screen.findByRole('heading', { name: 'What is it?' })
     const calls = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('/analyze'))
     expect(calls).toHaveLength(2)
     expect(new Headers(calls[1][1]?.headers).get('Authorization')).toBe('Bearer token-1')
@@ -218,7 +264,7 @@ describe('App', () => {
       '/jobs/j1': () => ok(++polls < 2 ? { status: 'running' } : { status: 'done', result: listing }),
     })
     await pickAndTap(user)
-    expect(await screen.findByRole('heading', { name: 'Check the details' }, { timeout: 4000 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'What is it?' }, { timeout: 4000 })).toBeInTheDocument()
     expect(polls).toBe(2)
   })
 
@@ -229,7 +275,7 @@ describe('App', () => {
       'X-Amz-Signature=s': () => new Response(null, { status: 200 }),
     })
     await pickAndTap(user)
-    expect(await screen.findByRole('heading', { name: 'Check the details' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'What is it?' })).toBeInTheDocument()
     const calls = vi.mocked(fetch).mock.calls.map(([u, init]) => [String(u), init])
     const put = calls.find(([u]) => u === signed)!
     expect(put[1]).toMatchObject({ method: 'PUT', headers: { 'Content-Type': 'image/jpeg' } })
@@ -252,14 +298,15 @@ describe('App', () => {
     const user = setup(async () => ok(listing))
     await pickAndTap(user)
     await user.click(await screen.findByRole('button', { name: 'White' }))
+    await user.type(screen.getByLabelText(/Brand/), 'Unbranded')
     await user.click(screen.getByRole('button', { name: 'Write title and description' }))
     await user.click(await screen.findByRole('button', { name: 'Save listing' }))
     expect(await screen.findByRole('button', { name: 'Saved to My listings' })).toBeDisabled()
     const save = vi.mocked(fetch).mock.calls.find(([u]) => String(u).endsWith('/listings'))!
     expect(JSON.parse(String(save[1]?.body))).toEqual({
-      category: 'CHAIR', title: 'Black Office Chair', description: 'A black office chair.',
-      predicted: { Category: 'CHAIR', Type: 'Office Chair', Color: null },
-      final: { Category: 'CHAIR', Type: 'Office Chair', Color: 'White' },
+      category: 'Chairs', title: 'Black Office Chair', description: 'A black office chair.',
+      predicted: { Category: 'Chairs', Type: 'Office Chair', Color: null },
+      final: { Category: 'Chairs', Brand: 'Unbranded', Type: 'Office Chair', Color: 'White' },
       photo_jpeg: 'AAAA',
     })
   })

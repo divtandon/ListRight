@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { LoginForm, MyListings } from './Account'
 import {
-  analyze, analyzeSample, forgetSession, getChoices, logOut, LoginNeeded, readable, refreshSession, SAMPLE_URL, saveListing,
-  similarSay, toPhotoPixels, writeListing, type Listing,
+  analyze, analyzeSample, findCategories, forgetSession, getDetails, logOut, LoginNeeded, refreshSession, SAMPLE_URL, saveListing,
+  similarSay, toPhotoPixels, writeListing, type EbayCategory, type Listing,
 } from './api'
-import { DetailRow } from './DetailRow'
+import { DetailRow, TextRow } from './DetailRow'
 import { ListingPreview } from './ListingPreview'
 
 type Photo = { name: string; url: string; file?: File } // no file: the server's sample photo
@@ -46,6 +46,7 @@ export default function App() {
       <header className="masthead">
         <h1 className="wordmark">List<b>Right</b></h1>
         <nav className="account" aria-label="Account">
+          {view !== 'mine' && <a className="link" href="#story-title">How it works</a>}
           {session === 'in' ? (
             <>
               <button type="button" className="link" aria-pressed={view === 'own'} onClick={() => setView('own')}>New listing</button>
@@ -62,7 +63,6 @@ export default function App() {
       )}
       {view === 'mine' && session === 'in' ? <MyListings onError={signedOut} /> : (
         <>
-          <Story view={view} onSample={() => go('sample')} onOwn={() => go('own')} />
           <div ref={tryRef} className="try">
             {view === 'sample' && <Lister key="sample" sample onError={signedOut} onOwn={() => go('own')} />}
             {view === 'own' && session === 'in' && <Lister key="own" onError={signedOut} />}
@@ -71,6 +71,7 @@ export default function App() {
             )}
             {view === 'own' && session === 'checking' && <p className="status" role="status">Loading…</p>}
           </div>
+          <Story view={view} onSample={() => go('sample')} onOwn={() => go('own')} />
           <Proof />
         </>
       )}
@@ -81,34 +82,70 @@ export default function App() {
 function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => void; sample?: boolean; onOwn?: () => void }) {
   const [photo, setPhoto] = useState<Photo | null>(sample ? { name: 'sample photo: a floor lamp', url: SAMPLE_URL } : null)
   const [tap, setTap] = useState<Tap | null>(null)
-  const [category, setCategory] = useState('')
-  const [details, setDetails] = useState<Record<string, string>>({})
+  const [what, setWhat] = useState('') // the seller's words for the item; starts as what ListRight saw
+  const [words, setWords] = useState('') // `what`, once typing pauses
+  const [picked, setPicked] = useState<EbayCategory | null>(null) // a category the seller chose
+  const [answers, setAnswers] = useState<Record<string, Record<string, string>>>({}) // category id -> detail -> value
   const img = useRef<HTMLImageElement>(null)
+  const group = useId()
 
-  const choices = useQuery({ queryKey: ['choices'], queryFn: getChoices, staleTime: Infinity })
   const run = useMutation({
     mutationFn: (t: Tap) => (photo?.file ? analyze(photo.file, t.x, t.y) : analyzeSample(t.x, t.y)),
     onSuccess: (listing: Listing) => {
-      setCategory(listing.category.value ?? '')
-      setDetails(Object.fromEntries(
-        Object.entries(listing.details).flatMap(([a, p]) => { const v = p.value ?? p.likely; return v ? [[a, v]] : [] })))
+      setWhat(listing.caption)
+      setWords(listing.caption)
+      setPicked(null)
+      setAnswers({})
       write.reset()
     },
     onError,
   })
-  const confirmed = () => Object.fromEntries(Object.entries(details).filter(([, v]) => v))
+  const result = run.data
+
+  // eBay is asked again only after typing pauses, and only for words the seller changed.
+  useEffect(() => {
+    const t = setTimeout(() => setWords(what), 400)
+    return () => clearTimeout(t)
+  }, [what])
+  const edited = !!result && words.trim() !== '' && words !== result.caption
+  const found = useQuery({
+    queryKey: ['categories', words.trim().toLowerCase()],
+    queryFn: () => findCategories(words),
+    enabled: edited,
+    staleTime: Infinity,
+  })
+  const options = edited ? (found.data ?? []) : (result?.suggestions ?? [])
+  // The seller's choice while it is still offered; otherwise the best match for the current words.
+  const category = picked && options.some((c) => c.id === picked.id) ? picked : (options[0] ?? null)
+
+  const info = useQuery({
+    queryKey: ['details', category?.id, run.submittedAt],
+    queryFn: () => getDetails(category!.id, result!.vector),
+    enabled: !!category && !!result?.vector.length,
+    staleTime: Infinity,
+  })
+  const rows = info.data?.rows ?? []
+  const guess = (r: (typeof rows)[number]) => r.pick?.value ?? r.pick?.likely ?? ''
+  const valueOf = (r: (typeof rows)[number]) => answers[category?.id ?? '']?.[r.name] ?? guess(r)
+  const missing = rows.filter((r) => r.required && !valueOf(r).trim()).map((r) => r.name)
+  const confirmed = () => Object.fromEntries(rows.map((r) => [r.name, valueOf(r).trim()]).filter(([, v]) => v))
+  function answer(name: string, value: string) {
+    setAnswers((a) => ({ ...a, [category!.id]: { ...a[category!.id], [name]: value } }))
+    write.reset()
+  }
+
   const write = useMutation({
-    mutationFn: () => writeListing(category, confirmed(), (run.data?.matches ?? []).map((m) => m.item_id)),
+    mutationFn: () => writeListing(category!.id, confirmed(), (result?.matches ?? []).map((m) => m.item_id)),
     onError,
   })
   // predicted vs final is the user-study record: what ListRight filled in next to what the seller kept.
   const save = useMutation({
     mutationFn: () => saveListing({
-      category, title: write.data!.title, description: write.data!.description,
-      predicted: { Category: run.data!.category.value,
-        ...Object.fromEntries(Object.entries(run.data!.details).map(([a, p]) => [a, p.value ?? p.likely])) },
-      final: { Category: category, ...confirmed() },
-      photo_jpeg: run.data!.cutout_jpeg,
+      category: category!.name, title: write.data!.title, description: write.data!.description,
+      predicted: { Category: result!.suggestions[0]?.name ?? null,
+        ...Object.fromEntries(rows.filter((r) => r.pick).map((r) => [r.name, guess(r) || null])) },
+      final: { Category: category!.name, ...confirmed() },
+      photo_jpeg: result!.cutout_jpeg,
     }),
     onError,
   })
@@ -135,151 +172,188 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
     run.mutate(t)
   }
 
-  function changeCategory(next: string) {
-    setCategory(next)
-    const keep = choices.data?.[next] ?? {}
-    setDetails((d) => Object.fromEntries(Object.entries(d).filter(([a, v]) => keep[a]?.includes(v))))
-    write.reset()
-  }
-
-  const result = run.data
-  const aspects = choices.data?.[category] ?? {}
-  // Only details ListRight looked at count as questions; the rest (Style) are optional dropdowns.
-  const open = Object.keys(aspects).filter((a) => result?.details[a] && !details[a]).length
-  const check = Object.keys(aspects).filter((a) => result?.details[a]?.likely && details[a] === result.details[a].likely).length
+  // Catalog products only say something about our own 10 categories (the first suggestion when the picker is sure).
+  const ours = !!result?.category.value && category?.id === result.suggestions[0]?.id
+  const anotherPhoto = !sample && (
+    <label className="link">
+      <input type="file" accept="image/jpeg,image/png" onChange={(e) => choose(e.target.files?.[0])} />
+      choose another photo
+    </label>
+  )
 
   return (
-    <>
-      <main className="tool">
-        <section className="viewer" aria-label="Photo">
-          {!photo && (
-            <label className="dropzone">
-              <input type="file" accept="image/jpeg,image/png" onChange={(e) => choose(e.target.files?.[0])} />
-              <span className="dropzone-title">Choose a photo</span>
-              <span className="dropzone-hint">Straight from your phone is fine. ListRight removes the background.</span>
-            </label>
-          )}
+    <main className="tool">
+      <section className="viewer" aria-label="Photo">
+        {!photo && (
+          <label className="dropzone">
+            <input type="file" accept="image/jpeg,image/png" onChange={(e) => choose(e.target.files?.[0])} />
+            <span className="dropzone-title">Choose a photo</span>
+            <span className="dropzone-hint">Straight from your phone is fine. ListRight removes the background.</span>
+          </label>
+        )}
 
-          {photo && result?.cutout_jpeg ? (
+        {photo && result?.cutout_jpeg ? (
+          <>
             <div className="studio">
               <img className="cutout" src={`data:image/jpeg;base64,${result.cutout_jpeg}`} alt="The item cut out onto a white background" />
-              <button type="button" className="original" onClick={() => { run.reset(); write.reset() }}
-                aria-label="Show the original photo to tap a different spot">
-                <img src={photo.url} alt="" />
-                {tap && <span className="tap-dot small" style={{ left: `${tap.shownX}%`, top: `${tap.shownY}%` }} />}
-                <span className="original-label">Tap a different spot</span>
-              </button>
             </div>
-          ) : photo && (
+            <p className="redo">
+              <img src={photo.url} alt="" />
+              <span>
+                Wrong part cut out?{' '}
+                <button type="button" className="link" onClick={() => { run.reset(); write.reset() }}>Tap a different spot</button>
+                {anotherPhoto && <> or {anotherPhoto}</>}
+              </span>
+            </p>
+          </>
+        ) : photo && (
+          <>
             <button type="button" className="tap-target" onClick={onTap} disabled={run.isPending}
               aria-label="Tap the item you are selling (Enter uses the middle of the photo)">
               <img ref={img} src={photo.url} alt="" />
               {tap && <span className="tap-dot" style={{ left: `${tap.shownX}%`, top: `${tap.shownY}%` }} />}
             </button>
-          )}
-
-          {photo && (
             <div className="stage-bar">
               <p className="status" role="status">
-                {run.isPending ? 'Cutting out the item and reading the details…'
-                  : result ? '' : sample ? 'Tap the lamp, the item for sale.' : 'Tap the item you are selling.'}
+                {run.isPending ? 'Cutting out the item and working out what it is…'
+                  : sample ? 'Tap the lamp, the item for sale.' : 'Tap the item you are selling.'}
               </p>
-              {!sample && (
-                <label className="link">
-                  <input type="file" accept="image/jpeg,image/png" onChange={(e) => choose(e.target.files?.[0])} />
-                  Choose another photo
-                </label>
-              )}
+              {anotherPhoto}
             </div>
-          )}
-          {sample && (
-            <p className="hint credit">A catalog lamp pasted into a room photo, from Amazon Berkeley Objects (CC BY 4.0).</p>
-          )}
+          </>
+        )}
+        {sample && (
+          <p className="hint credit">A catalog lamp pasted into a room photo, from Amazon Berkeley Objects (CC BY 4.0).</p>
+        )}
 
-          {run.isError && <p className="error" role="alert">{run.error.message}</p>}
+        {run.isError && <p className="error" role="alert">{run.error.message}</p>}
 
-          {result && (
-            <div className="photo-check">
-              <h2>Photo check</h2>
-              <ul>
-                <li className="ok">✓ Background removed</li>
-                {result.problems.length === 0
-                  ? <li className="ok">✓ Sharp, bright, item fills the frame</li>
-                  : result.problems.map((p) => <li key={p.code} className="warn">{p.message}</li>)}
-              </ul>
-            </div>
-          )}
-        </section>
-
-        <section className="sheet" aria-label="Listing">
-          {!result ? <Explainer sample={sample} /> : (
-            <>
-              <h2 className="panel-title">Check the details</h2>
-              <p className="panel-lede">
-                {open + check === 0 ? 'Everything is filled in. Change anything that looks wrong.'
-                  : [open && `${open} ${open === 1 ? 'detail needs' : 'details need'} your answer; unanswered ones are left out.`,
-                    check && `${check} ${check === 1 ? 'is a likely guess' : 'are likely guesses'}: check ${check === 1 ? 'it' : 'them'}.`]
-                    .filter(Boolean).join(' ')}
-              </p>
-
-              <div className="rows">
-                <DetailRow name="Category" values={Object.keys(choices.data ?? {})} value={category}
-                  onChange={changeCategory} pick={result.category} show={readable} />
-                {Object.entries(aspects).map(([aspect, values]) => (
-                  <DetailRow key={`${category}-${aspect}`} name={aspect} values={values} value={details[aspect] ?? ''}
-                    onChange={(v) => { setDetails((d) => ({ ...d, [aspect]: v })); write.reset() }}
-                    pick={result.details[aspect]} similar={similarSay(result.matches, aspect, values)} />
-                ))}
+        {result && (
+          <div className="photo-check">
+            {result.problems.length > 0 && (
+              <div className="tips" role="note">
+                <h2>{result.problems.length === 1 ? 'One thing' : `${result.problems.length} things`} would make this photo better</h2>
+                <ul>{result.problems.map((p) => <li key={p.code}>{p.message}</li>)}</ul>
               </div>
-              {choices.isError && <p className="error" role="alert">{choices.error.message}</p>}
+            )}
+            <p className="done">✓ Background removed{result.problems.length === 0 && '. Sharp, bright, and the item fills the frame.'}</p>
+          </div>
+        )}
+      </section>
 
-              <button type="button" className={write.data ? 'secondary wide' : 'primary'} disabled={!category || write.isPending} onClick={() => { save.reset(); write.mutate() }}>
-                {write.isPending ? 'Writing…' : write.data ? 'Write it again' : 'Write title and description'}
-              </button>
-              {write.isError && <p className="error" role="alert">{write.error.message}</p>}
-              {write.data && <ListingPreview draft={write.data} />}
-              {write.data && sample && (
-                <button type="button" className="primary" onClick={onOwn}>Now try a photo of your own</button>
+      <section className="sheet" aria-label="Listing">
+        {!result ? <Explainer sample={sample} /> : (
+          <>
+            <div className="step">
+              <h2 className="step-title"><span className="step-n" aria-hidden="true">1</span>What is it?</h2>
+              <p className="hint">A few words are enough. They decide which eBay category it goes in.</p>
+              <input className="what" value={what} maxLength={100} aria-label="What is it?"
+                onChange={(e) => { setWhat(e.target.value); write.reset() }} />
+              <p className="saw">
+                {what === result.caption
+                  ? 'ListRight wrote this from the photo. Change it if it is wrong.'
+                  : <>ListRight saw <q>{result.caption}</q>.</>}
+              </p>
+              {found.isFetching && <p className="hint" role="status">Asking eBay…</p>}
+              {found.isError && <p className="error" role="alert">{found.error.message}</p>}
+              {options.length > 0 && (
+                <fieldset className="cats">
+                  <legend className="visually-hidden">eBay category</legend>
+                  {options.map((c) => (
+                    <label key={c.id} className={c.id === category?.id ? 'cat on' : 'cat'}>
+                      <input type="radio" name={group} checked={c.id === category?.id}
+                        onChange={() => { setPicked(c); write.reset() }} />
+                      <span><strong>{c.name}</strong><small>{c.path.split(' > ').slice(0, -1).join(' › ')}</small></span>
+                    </label>
+                  ))}
+                </fieldset>
               )}
-              {write.data && !sample && (
-                <button type="button" className="primary" disabled={save.isPending || save.isSuccess} onClick={() => save.mutate()}>
-                  {save.isSuccess ? 'Saved to My listings' : save.isPending ? 'Saving…' : 'Save listing'}
-                </button>
+              {result && options.length === 0 && !found.isFetching && (
+                <p className="hint">eBay has no category for these words. Try other words, like “floor lamp”.</p>
               )}
-              {save.isError && <p className="error" role="alert">{save.error.message}</p>}
+            </div>
 
-              <details className="behind">
-                <summary>How ListRight decided</summary>
-                <p>Each detail is picked by comparing the cut-out with every value on eBay's list, with a correction learned from thousands of labelled catalog photos. Category and color are filled in when at most 1 in 10 such answers was wrong in testing. Close calls are pre-filled with a Check stamp (right about 2 times in 3) or offered as two or three choices. Type is always marked Check: its training labels come from product names, so it is never treated as certain. Style is up to you.</p>
-                {result.matches.length > 0 && (
-                  <>
-                    <h3>Most similar catalog products</h3>
-                    <p className="hint">The writer sees their titles for wording only. Their colors, brands and numbers are removed first.</p>
-                    <ol className="matches">
-                      {result.matches.map((m) => (
-                        <li key={m.item_id}>
-                          <span className="match-name" title={m.item_name}>{m.item_name}</span>
-                          <span className="match-score">{Math.round(m.similarity * 100)}% alike</span>
-                        </li>
-                      ))}
-                    </ol>
-                  </>
+            {category && (
+              <div className="step">
+                <h2 className="step-title"><span className="step-n" aria-hidden="true">2</span>Details buyers filter by</h2>
+                <p className="hint">Only eBay's own values for {category.name}, so the item shows up when buyers filter.</p>
+                {info.isPending && <p className="status" role="status">Getting eBay's details for {category.name}…</p>}
+                {info.isError && <p className="error" role="alert">{info.error.message}</p>}
+                {rows.length > 0 && (
+                  <div className="rows">
+                    {rows.map((r) => r.values.length ? (
+                      <DetailRow key={`${category.id}-${r.name}`} name={r.name} values={r.values} value={valueOf(r)}
+                        onChange={(v) => answer(r.name, v)} pick={r.pick ?? undefined} required={r.required}
+                        similar={ours ? similarSay(result.matches, r.name, r.values) : []} />
+                    ) : (
+                      <TextRow key={`${category.id}-${r.name}`} name={r.name} value={valueOf(r)}
+                        onChange={(v) => answer(r.name, v)} required={r.required} />
+                    ))}
+                  </div>
                 )}
-                <p className="hint">Details: {result.values_source}</p>
-              </details>
-            </>
-          )}
-        </section>
-      </main>
-    </>
+                {info.data && rows.length === 0 && (
+                  <p className="hint">eBay requires no details for {category.name}, and buyers can't filter it by type or color.</p>
+                )}
+                {info.data && info.data.more.length > 0 && (
+                  <details className="more">
+                    <summary>{info.data.more.length} more details eBay accepts for {category.name}</summary>
+                    <p>{info.data.more.slice(0, 12).join(', ')}{info.data.more.length > 12 ? ', …' : ''}. Add any you know when you list on eBay.</p>
+                  </details>
+                )}
+              </div>
+            )}
+
+            <button type="button" className={write.data ? 'secondary wide' : 'primary'}
+              disabled={!category || !info.data || missing.length > 0 || write.isPending}
+              onClick={() => { save.reset(); write.mutate() }}>
+              {write.isPending ? 'Writing…' : write.data ? 'Write it again' : 'Write title and description'}
+            </button>
+            {info.data && missing.length > 0 && <p className="needs">Add {joinAnd(missing)} to continue: eBay requires {missing.length === 1 ? 'it' : 'them'}.</p>}
+            {write.isError && <p className="error" role="alert">{write.error.message}</p>}
+            {write.data && <ListingPreview draft={write.data} />}
+            {write.data && sample && (
+              <button type="button" className="primary" onClick={onOwn}>Now try a photo of your own</button>
+            )}
+            {write.data && !sample && (
+              <button type="button" className="primary" disabled={save.isPending || save.isSuccess} onClick={() => save.mutate()}>
+                {save.isSuccess ? 'Saved to My listings' : save.isPending ? 'Saving…' : 'Save listing'}
+              </button>
+            )}
+            {save.isError && <p className="error" role="alert">{save.error.message}</p>}
+
+            <details className="behind">
+              <summary>How ListRight decided</summary>
+              <p>A small vision model (Florence-2) describes the photo in words, and eBay suggests the categories that fit those words. For the 10 home categories ListRight was trained on, its own picker goes first when it is sure. Details come only from eBay's list for the category you choose. Color is marked Sure only in those 10 categories, where at most 1 in 10 such answers was wrong in testing; elsewhere it is a likely guess marked Check. Type is always Check. Other required details offer a short list, and Brand is typed.</p>
+              {ours && result.matches.length > 0 && (
+                <>
+                  <h3>Most similar catalog products</h3>
+                  <p className="hint">The writer sees their titles for wording only. Their colors, brands and numbers are removed first.</p>
+                  <ol className="matches">
+                    {result.matches.map((m) => (
+                      <li key={m.item_id}>
+                        <span className="match-name" title={m.item_name}>{m.item_name}</span>
+                        <span className="match-score">{Math.round(m.similarity * 100)}% alike</span>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+            </details>
+          </>
+        )}
+      </section>
+    </main>
   )
 }
+
+/** ["Type", "Brand", "Color"] -> "Type, Brand and Color" */
+const joinAnd = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
 function Explainer({ sample }: { sample: boolean }) {
   return (
     <div className="explainer">
       <h2>{sample ? 'Tap the lamp to start.' : 'Choose a photo, then tap the item.'}</h2>
-      <p>ListRight cuts it out, checks the photo, and fills in the details buyers filter by, using only eBay's own values.</p>
+      <p>ListRight cuts the item out, says what it sees, finds the eBay category, and fills in the details buyers filter by, using only eBay's own values.</p>
       <ul>
         <li><b>Sure</b> details are filled in.</li>
         <li><b>Check</b> details are likely: glance at them.</li>

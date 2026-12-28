@@ -31,23 +31,33 @@ export const Draft = z.object({
   rejected: z.array(z.object({ term: z.string(), where: z.string() })),
 })
 
+/** One of eBay's leaf categories: the ones a listing goes in. */
+const EbayCategory = z.object({ id: z.string(), name: z.string(), path: z.string() })
+
 export const Listing = z.object({
   problems: z.array(Problem),
-  category: Pick,
-  details: z.record(z.string(), Pick),
+  category: Pick, // our 10-category picker; its answer is suggestions[0] when it is sure
   matches: z.array(Match),
   values_source: z.string(),
   cutout_jpeg: z.string().nullable(),
+  caption: z.string().default(''), // what ListRight saw, for the seller to correct
+  suggestions: z.array(EbayCategory).default([]), // up to 3, best first
+  vector: z.array(z.number()).default([]), // the cut-out's vector, sent back to /details
 })
 
-/** category -> aspect -> eBay's standard values */
-export const Choices = z.record(z.string(), z.record(z.string(), z.array(z.string())))
+/** The details eBay accepts for one category. values = eBay's list (empty: typed, like Brand). */
+const Details = z.object({
+  category: EbayCategory,
+  rows: z.array(z.object({ name: z.string(), required: z.boolean(), values: z.array(z.string()), pick: Pick.nullable() })),
+  more: z.array(z.string()), // the other details eBay accepts, left for the seller to add on eBay
+})
 
 export type Listing = z.infer<typeof Listing>
 export type Pick = z.infer<typeof Pick>
 export type Match = z.infer<typeof Match>
 export type Draft = z.infer<typeof Draft>
-export type Choices = z.infer<typeof Choices>
+export type EbayCategory = z.infer<typeof EbayCategory>
+export type Details = z.infer<typeof Details>
 
 // The built page is served by the API itself, so it calls the same address it came from; `npm run dev` (port 5173) calls the API on 8000
 export const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://localhost:8000' : '')
@@ -188,13 +198,21 @@ export const SAMPLE_URL = `${API_URL}/sample.jpg`
 export const analyzeSample = (x: number, y: number) =>
   request(`/analyze?x=${x}&y=${y}&sample=true`, Listing, { method: 'POST' })
 
-export const getChoices = () => request('/choices', Choices)
+export const findCategories = (words: string) =>
+  request(`/categories?q=${encodeURIComponent(words.slice(0, 100))}`, z.array(EbayCategory))
 
-export const writeListing = (category: string, details: Record<string, string>, matchIds: string[]) =>
+export const getDetails = (categoryId: string, vector: number[]) =>
+  request('/details', Details, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category_id: categoryId, vector }),
+  })
+
+export const writeListing = (categoryId: string, details: Record<string, string>, matchIds: string[]) =>
   request('/write', Draft, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ category, details, match_ids: matchIds }),
+    body: JSON.stringify({ category_id: categoryId, details, match_ids: matchIds }),
   })
 
 const Saved = z.object({

@@ -25,11 +25,23 @@ test('a new seller goes from photo to saved listing', async ({ page }) => {
   const box = (await img.boundingBox())!
   await page.mouse.click(box.x + (ON_ITEM.x / natural.w) * box.width, box.y + (ON_ITEM.y / natural.h) * box.height)
 
-  // Cut-out, photo check and details come back from the worker
+  // Cut-out, photo check, what ListRight saw and eBay's categories come back from the worker
   await expect(page.getByAltText('The item cut out onto a white background')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Photo check' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Check the details' })).toBeVisible()
-  await expect(page.getByLabel('Category')).toHaveValue('CHAIR')
+  await expect(page.getByText(/Background removed/)).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'What is it?' })).not.toHaveValue('')
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(1)
+
+  // eBay's details for that category: answer what it requires, as a seller would
+  await expect(page.getByRole('heading', { name: 'Details buyers filter by' })).toBeVisible()
+  await expect(page.locator('.rows')).toBeVisible()
+  const asking = page.locator('.row.row-ask')
+  for (let i = 0; i < 10 && (await asking.count()) > 0; i++) { // an answered row stops asking: always take the first
+    const row = asking.first()
+    const typed = row.locator('input.text')
+    if (await typed.count()) await typed.fill('Unbranded')
+    else await row.locator('.ask button.chip').first().click()
+  }
+  await expect(asking).toHaveCount(0)
 
   // Write, then save; the saved listing shows up under My listings
   await page.getByRole('button', { name: 'Write title and description' }).click()
@@ -51,6 +63,7 @@ test('a visitor without an account runs the sample photo', async ({ page }) => {
   await img.scrollIntoViewIfNeeded()
   const box = (await img.boundingBox())!
   await page.mouse.click(box.x + (339 / 768) * box.width, box.y + (274 / 768) * box.height) // on the lamp
-  await expect(page.getByLabel('Category')).toHaveValue('LAMP')
+  await expect(page.getByRole('radio', { name: /^Lamps Home & Garden/ })).toBeChecked()
+  await expect(page.getByRole('heading', { name: 'Details buyers filter by' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Save listing/ })).toHaveCount(0)
 })
