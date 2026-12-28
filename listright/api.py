@@ -272,7 +272,11 @@ class WriteRequest(BaseModel):
 
 
 @app.post("/write")
-async def write(req: WriteRequest, user: int = Depends(auth.user_or_guest)):
+async def write(req: WriteRequest, request: Request, user: int = Depends(auth.user_or_guest)):
+    if not lookup_allowed(auth.client_ip(request)):  # may ask eBay for the category's details
+        raise HTTPException(429, "too many lookups; try again in a few minutes")
+    if req.category_id not in ebay.categories():
+        raise HTTPException(422, "not an eBay leaf category")
     if QUEUED:
         return queue(user, "write", req.model_dump())
     if busy.locked():

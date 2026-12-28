@@ -56,9 +56,10 @@ services:
       S3_SECRET_KEY: ${LOCAL_S3_SECRET_KEY:-listright-dev-only}
       EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}          # from .env: category suggestions and details for any item
       EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
+      HF_HUB_OFFLINE: "1"   # models come from the laptop's cache, mounted read-only (download them there first)
     ports: ["127.0.0.1:8000:8000"]
     # /details runs SigLIP in the app itself: reuse the laptop's downloaded models, like the worker.
-    volumes: ["${HF_CACHE:-~/.cache/huggingface}:/cache/huggingface"]
+    volumes: ["${HF_CACHE:-~/.cache/huggingface}/hub:/cache/huggingface/hub:ro"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -72,7 +73,7 @@ services:
     depends_on: *deps
     environment: *env
     # Reuse the models already downloaded on this laptop instead of fetching ~3 GB again.
-    volumes: ["${HF_CACHE:-~/.cache/huggingface}:/cache/huggingface"]
+    volumes: ["${HF_CACHE:-~/.cache/huggingface}/hub:/cache/huggingface/hub:ro"]
 
 volumes:
   pgdata:

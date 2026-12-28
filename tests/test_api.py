@@ -247,6 +247,12 @@ def test_write_limits_similar_products_and_needs_a_category_id():
     assert client.post("/write", json={"category_id": "CHAIR"}).status_code == 422  # ids are digits
 
 
+def test_write_needs_a_leaf_and_is_capped_per_visitor(monkeypatch):
+    assert client.post("/write", json={"category_id": "1"}).status_code == 422  # not an eBay leaf
+    monkeypatch.setattr(api, "lookup_allowed", lambda ip, now=None: False)
+    assert client.post("/write", json={"category_id": "54235"}).status_code == 429
+
+
 def test_categories_come_from_ebay_for_anyone(monkeypatch):
     client.app.dependency_overrides.clear()
     monkeypatch.setattr(api.ebay, "suggest", lambda q: ({"id": "112581", "name": "Lamps", "path": "Home > Lamps"},))
