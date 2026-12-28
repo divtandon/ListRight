@@ -1,14 +1,27 @@
 # ListRight
 
-Take a phone photo of something you want to sell. ListRight cuts the item out, flags photo problems, and fills in the eBay listing details using **only eBay's standard values** (the ones buyers filter by). When it isn't sure, it leaves the field blank instead of guessing.
+**Try it:** https://divtandon-listright.hf.space (the sample photo needs no account).
 
-> **Status: work in progress (Dec 2026).** The web page and API run end to end in Docker on a laptop CPU. The real-photo eval (50 phone photos with messy backgrounds) and the hosted demo are still to come. Every number below was measured on the date shown; the full log is in [docs/results.md](docs/results.md).
+## The problem
 
-## How it works
+eBay buyers don't scroll through everything; they filter: Color = Black, Type = Floor Lamp. An item shows up under a filter only when its listing uses eBay's own value for that detail. Sellers type these details by hand or ask an AI tool, and both often give words the filters don't use ("wood", "cream", "grey" instead of Brown, Beige, Gray) or confident guesses that are wrong. Either way, the buyers looking for exactly that item never see it, or it's described wrongly. A messy phone photo, with a room behind the item, makes both worse.
+
+In a test on 200 catalog products, a vision AI asked "what color?" gave a color that isn't one of eBay's values 1 time in 5, and was right 39% of the time.
+
+## What ListRight does
+
+1. **You tap the item** in your photo, and it's cut out onto white.
+2. **It checks the photo:** blurry, too dark, or the item too small, each with what to fix.
+3. **It fills in details only from eBay's list, at three levels:** filled in when it's sure, pre-filled with a "Check" stamp when it's likely, or 2 or 3 choices to tap when it can't tell. In testing it never gave a value off eBay's list, and 88% of the colors it filled in were right.
+4. **It writes the listing from what you confirmed.** The title is built from your confirmed details, and every sentence of the description is fact-checked: 0 of 20 titles had made-up words.
+
+> **Status (Dec 2026):** live on a free Hugging Face Space (CPU and free GPU time). Every number here was measured on catalog photos; a test on 50 real phone photos is still to come. Each number has its date and method in [docs/results.md](docs/results.md).
+
+## How it works (technical)
 
 1. **Tap the item** → SAM 2.1 tiny returns 3 candidate masks. ListRight takes the largest one that isn't the whole scene (SAM's own top score picked only a part of the chair in 5/5 test photos), runs SAM again with that mask's box, drops specks and fills small holes (real gaps between legs stay open), and puts the item on white.
 2. **Photo check** → blurry (Laplacian variance), too dark / washed out (brightness and clipped pixels), too small (resolution), item tiny in the frame (mask area). Each problem has a plain reason.
-3. **Listing details** → SigLIP 2 compares the cut-out with a caption for every value on eBay's list for that category ("a photo of a black chair"). For category and color, a linear correction learned from labelled catalog photos is added and the scores become probabilities. It fills a field only above a threshold chosen so that at most 10% of answers are wrong (Clopper-Pearson bound on a calibration split); otherwise it offers a **conformal prediction set**, a short list that held the right value ~94% of the time on held-out products. Type and Material use a simpler margin rule; Style isn't guessed (it was right 16% of the time). The output can only ever be a value from eBay's list.
+3. **Listing details** → SigLIP 2 compares the cut-out with a caption for every value on eBay's list for that category ("a photo of a black chair"). For category and color, a linear correction learned from labelled catalog photos is added and the scores become probabilities. It fills a field only above a threshold chosen so that at most 10% of answers are wrong (Clopper-Pearson bound on a calibration split); otherwise it offers a **conformal prediction set**, a short list that held the right value ~94% of the time on held-out products. Between "sure" and "not sure" is a **likely** band (at most 25% wrong over sure + likely), shown pre-filled with a Check stamp; for color that takes pre-filled answers from about half of products to about 96%. Type is trained per category from labels found in product names and is never marked sure, because those labels are noisy; Material uses a simpler margin rule; Style isn't guessed (it was right 16% of the time). The output can only ever be a value from eBay's list.
 4. **Title + description (RAG)** → the 5 most similar products from a 6,363-product catalog are wording examples (their brands, colors and numbers are removed first). The title is a formula of the confirmed details (Color + Material + Type): a small open LLM (Qwen3.5-0.8B) kept adding details nobody confirmed, and a 2B model was no better. The LLM writes the description from confirmed details only, and `title_check.py` cuts any sentence with a fact word or number the seller didn't confirm (one retry, then a plain template). Details the similar products have become suggestions that show their source.
 
 ## Results so far
@@ -74,7 +87,7 @@ uvicorn listright.api:app --port 8000                    # API: /analyze, /choic
 cd frontend && npm ci && npm run dev                     # page at http://localhost:5173
 ```
 
-The page asks before it writes: details it isn't sure about show a yellow "Not sure" tag with a short list of likely values, and the title is written only from what the seller confirmed.
+The page asks before it writes: a likely detail is pre-filled with a Check stamp, a close call shows a "Pick one" stamp with 2 or 3 choices, and the title is written only from what the seller confirmed. Without an account you can run the built-in sample photo; your own photo and saving listings need an account.
 
 eBay's standard values come from `python scripts/fetch_ebay_aspects.py` (needs your own eBay developer keys in `.env`) and are saved in `allowed_values/ebay_us.json` (fetched 23 Dec 2026). Without that file, a clearly labelled draft color list in `allowed_values/ebay_us_draft.json` is used.
 
@@ -84,7 +97,7 @@ eBay's standard values come from `python scripts/fetch_ebay_aspects.py` (needs y
 |---|---|---|
 | Cut out the item | `facebook/sam2.1-hiera-tiny` | Apache 2.0 |
 | Pick details, find similar items | `google/siglip2-base-patch16-224` | Apache 2.0 |
-| Write title + description | small Qwen model (Qwen3.5-0.8B for now; final choice pending) | Apache 2.0 |
+| Write the description | `Qwen/Qwen3.5-0.8B` (the 2B model was slower and no better) | Apache 2.0 |
 
 ## Data and credit
 
@@ -102,6 +115,7 @@ Listed honestly as they are found:
 - **"Standard" is not "required":** for most details (color, type, style) eBay marks its list as recommended (`FREE_TEXT`), so sellers *may* type other words. ListRight sticks to the list because buyers filter by those values; a listing that says "Charcoal" never shows up for buyers who tick "Gray".
 - **Look-alike categories get confused:** table vs stool, pillow vs sofa, rug vs sofa.
 - **Cut-out:** dark parts on a dark floor (a chair's black base and wheels) are often lost.
-- **Fact check limits:** it knows colors, materials, styles, brands, condition words, numbers and object nouns. Feature words copied from similar products ("removable headrest", "swivel") are not checked.
+- **Fact check limits:** it knows colors, materials, styles, brands, numbers, object nouns, and listed claim words (condition, features like "swivel" or "adjustable", uses like "gaming", size words like "compact"). Phrases it doesn't list still get through, e.g. "with a switch for each socket" copied from similar products.
+- **Accounts:** sign-up says when an email already has an account, and has no per-visitor limit yet; visitors without an account are limited only by the job queue (it says "busy" when full). Email verification and per-visitor limits are the fix.
 - **Photo check:** a sharp photo of a plain, smooth item can look blurry (few edges).
 - **ABO color labels** are often product names ("Scavo Willow"); about 21% couldn't be mapped to one eBay color and are left out of color accuracy.
