@@ -106,7 +106,9 @@ def preview(image: np.ndarray, mask: np.ndarray, width: int = PREVIEW_WIDTH) -> 
     x, y, w, h = cv2.boundingRect(mask.astype(np.uint8))
     pad = int(max(w, h) * MARGIN)
     y0, y1, x0, x1 = max(0, y - pad), min(mask.shape[0], y + h + pad), max(0, x - pad), min(mask.shape[1], x + w + pad)
-    size = (width, max(1, round((y1 - y0) * width / (x1 - x0))))
+    # Fit inside width x width and never enlarge: a 1 px-wide, very tall outline stays small.
+    scale = min(1.0, width / (x1 - x0), width / (y1 - y0))
+    size = (max(1, round((x1 - x0) * scale)), max(1, round((y1 - y0) * scale)))
     small = cv2.resize(mask[y0:y1, x0:x1].astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
     return on_white(cv2.resize(image[y0:y1, x0:x1], size, interpolation=cv2.INTER_AREA), small)
 

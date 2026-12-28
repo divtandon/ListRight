@@ -42,6 +42,12 @@ def test_preview_is_small_and_on_white():
     assert small.shape[1] <= 160 and small[0, 0].tolist() == [255, 255, 255]  # margin is white
 
 
+def test_preview_of_a_thin_tall_outline_stays_small():
+    image, mask = np.zeros((4000, 3000, 3), np.uint8), np.zeros((4000, 3000), bool)
+    mask[:, 1500] = True                       # 1 px wide, the whole photo tall
+    assert max(preview(image, mask).shape[:2]) <= 160 * 1.1   # (+ the white margin)
+
+
 def test_clean_mask_fills_hole():
     m = square()
     m[95:105, 95:105] = False
