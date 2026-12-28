@@ -295,20 +295,42 @@ For chairs the "sure" cut-off missed its target on test (19% wrong, not ≤ 10%;
 
 Still to do: all of this is on catalog photos; the 50 phone photos are the real test, and should record Type.
 
-## "Not one of my items" check (28 Dec)
+## "Not one of my items" check (28 Dec), and why it no longer warns
 
-Before picking details, ListRight compares the cut-out with all 6,363 catalog products. If even
-the closest is below a cosine similarity of **0.65**, the photo gets a problem ("This doesn't look like
-one of the home items ListRight covers…") and the category is left for the seller to pick.
-Script: `scripts/scope_eval.py` (the seller photos stay private, so the CSV is not in the repo).
+Before picking details, ListRight compares the cut-out with all 6,363 catalog products. At first, if even
+the closest was below a cosine similarity of **0.65**, the photo got a problem ("This doesn't look like
+one of the home items ListRight covers…"). Script: `scripts/scope_eval.py` (the seller photos stay
+private, so the CSV is not in the repo).
 
 | Set | Photos | Closest-match similarity (min / median) | Passes at 0.65 |
 |---|---|---|---|
 | Pasted held-out catalog items (own entry left out) | 160 | 0.651 / 0.885 | 160 / 160 |
 | Seller's own photos of home items | 10 | 0.673 / 0.784 | 10 / 10 |
-| Seller's photos that aren't home items (street, laptop, TV, sneakers, bike, kitchen appliances…) | 19 | 0.540 / 0.647 | 8 / 19 (11 caught) |
+| Seller's photos labelled "not a home item" | 19 | 0.540 / 0.647 | 8 / 19 (11 caught) |
 
-Honest limits: the cut-off was picked on these same photos, so the numbers are optimistic, and 10 home
-photos are too few to promise 100%. The sets overlap: catching all 19 wrong photos (cut-off 0.75)
-would also flag 2 of the 10 home items, so the check favours letting a real item through; 8 of the
-19 wrong photos still pass.
+**Correction:** 3 of the 19 "not a home item" photos are a Star Wars X-wing **lamp**: a real home item,
+labelled wrong. The check called it "not a home item", which is exactly the failure a seller hits. So the
+warning was removed: a low score now only stops ListRight from putting its own 10-category guess first,
+and the category comes from the photo's caption and eBay instead (next section).
+
+## Any eBay category: caption the photo, ask eBay (28 Dec)
+
+Picking among only 10 categories fails for everything else a seller owns. Three ways to get an eBay
+category from a real photo, on 28 of the seller's photos (labels kept private; script `scripts/category_eval.py`):
+
+| Method | Right first | Right in top 3 |
+|---|---|---|
+| A. SigLIP 2: cut-out vs the names of all 15,111 eBay leaf categories | 4 / 28 | 5 / 28 |
+| B. Florence-2 caption of the cut-out → eBay `getCategorySuggestions` | 9 / 28 | 12 / 28 |
+| C. Florence-2 caption of the whole photo → eBay `getCategorySuggestions` | 10 / 28 | 15 / 28 |
+| B and C together (top 3 of both, counted by hand) | | about 17 / 28 |
+
+ListRight uses B and C together. The caption is shown in a box the seller can change; changing the words
+asks eBay again. The X-wing is captioned "a model of a fighter jet on a stand" (eBay: Desk & Shelf Models);
+typing "x-wing lamp" makes Lamps the first choice, with that category's 52 details.
+
+Honest limits: 28 photos is small, and B is held back by the cut-out failing on about 7 of them. Even at
+best, the right category is in the top 3 about 6 times in 10, so the seller's words matter: the page asks
+"What is it?" first, and says that is why. Details for categories outside our 10 come straight from eBay's
+own value lists; Color and Type are guessed only when eBay's list has at most 300 values, and they are
+never marked "sure" there (no calibration data outside our 10).
