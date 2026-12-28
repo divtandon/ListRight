@@ -8,14 +8,15 @@ import sys
 import time
 from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 from PIL import Image
 
-from listright import allowed_values
+from listright import allowed_values, ebay
 from listright.cutout import cut_out
+from listright.describe import caption
 from listright.photo_checks import Problem, check_photo
 from listright.pick_details import Pick, image_vector, pick_aspect, pick_category
 from listright.retrieve import Match, load_catalog, similar
@@ -26,11 +27,9 @@ ASPECTS = ["Type", "Color", "Material", "Style"]  # offered to the seller when t
 # zero-shot Style was right 16% of the time and Material 51.5% when it answered (5-17% for lamps and
 # tables), far below the 90% bar Color and Category meet (docs/results.md, 24 Dec).
 PREDICTED = ["Type", "Color"]
-# Below this, even the closest of the 6,363 catalog products is far away: probably not a home item
-# ListRight covers (a sneaker, a street). Picked on data/eval/scope_eval.csv (scripts/scope_eval.py).
+# Below this, even the closest of the 6,363 catalog products is far away: the item is not one of the
+# 10 home categories the trained picker knows, so its answer isn't put first (scripts/scope_eval.py).
 MIN_CATALOG_SIMILARITY = 0.65
-NOT_HOME_ITEM = ("This doesn't look like one of the home items ListRight covers (furniture, lamps, rugs, "
-                 "decor). Pick the category yourself if it is one.")
 
 
 @dataclass
@@ -42,6 +41,9 @@ class Listing:
     matches: list[Match]
     draft: Draft | None
     values_source: str
+    caption: str = ""                                       # what Florence-2 saw in the whole photo
+    suggestions: list[dict] = field(default_factory=list)   # up to 3 eBay leaf categories, best first
+    vector: list[float] = field(default_factory=list)       # the cut-out's SigLIP vector, for /details
 
 
 def values_file() -> str:
@@ -114,8 +116,12 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
         white, mask = cut_out(image, x, y)
     with timed(t, "checks"):
         problems = check_photo(image, mask)
+    cut_pil = Image.fromarray(cv2.cvtColor(white, cv2.COLOR_BGR2RGB))
     with timed(t, "embed"):
-        vec = image_vector(Image.fromarray(cv2.cvtColor(white, cv2.COLOR_BGR2RGB)))
+        vec = image_vector(cut_pil)
+    with timed(t, "caption"):  # the whole photo was right more often (15 vs 12 of 28); both together 17
+        seen = caption(Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
+        seen_cut = caption(cut_pil)
 
     market = values_file()
     table = allowed_values.load(market)
@@ -124,13 +130,17 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
     closeness = closest[0].similarity if closest else 0.0
     with timed(t, "pick_category"):
         category = pick_category(vec)
-    if closeness < MIN_CATALOG_SIMILARITY:  # don't guess a category for something we don't cover
-        problems.append(Problem("not_home_item", NOT_HOME_ITEM, closeness, MIN_CATALOG_SIMILARITY))
+    if closeness < MIN_CATALOG_SIMILARITY:  # far from every home item: the 10-category picker doesn't apply
         category = Pick(None, category.score, category.margin, category.runner_up)
-    if category.value is None:  # not sure of the category: ask the seller; similar items from any category
+    with timed(t, "suggest"):
+        found = ([ebay.categories()[ebay_id(category.value)]] if category.value else []) \
+            + list(ebay.suggest(seen)) + list(ebay.suggest(seen_cut))
+    seen_info = {"caption": seen, "suggestions": list({c["id"]: c for c in found}.values())[:3],
+                 "vector": [round(float(v), 5) for v in vec]}
+    if category.value is None:  # not one of our 10 for sure: similar items from any category
         with timed(t, "search"):
             matches = search(vec, k=5, category=None)
-        return Listing(problems, white, category, {}, matches, None, table["_source"])
+        return Listing(problems, white, category, {}, matches, None, table["_source"], **seen_info)
 
     with timed(t, "pick_details"):
         details = {a: pick_aspect(vec, category.value, a, allowed_values.values(category.value, a, market))
@@ -141,7 +151,12 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
     with timed(t, "write"):
         draft = (write_title(category.value, {a: p.value for a, p in details.items() if p.value}, matches)
                  if write_draft else None)
-    return Listing(problems, white, category, details, matches, draft, table["_source"])
+    return Listing(problems, white, category, details, matches, draft, table["_source"], **seen_info)
+
+
+def ebay_id(category: str) -> str:
+    """Our category (LAMP) -> its eBay leaf category id."""
+    return next(i for i, ours in ebay.ours().items() if ours == category)
 
 
 def choices(market: str | None = None) -> dict[str, dict[str, list[str]]]:
@@ -176,6 +191,8 @@ def main() -> None:
     r = run(cv2.imread(path), x, y)
     print("values:", r.values_source)
     print("photo problems:", [p.message for p in r.problems] or "none")
+    print("ListRight saw:", r.caption)
+    print("eBay categories:", [c["path"] for c in r.suggestions])
     c = r.category
     print(f"category: {c.value or 'NOT SURE'} (margin {c.margin:.3f}, runner-up {c.runner_up})")
     for a, p in r.details.items():

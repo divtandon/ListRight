@@ -13,7 +13,7 @@ import time
 from fastapi import HTTPException
 from redis.exceptions import RedisError
 
-from listright import api, cutout, embed, jobs, pipeline, storage, write_listing
+from listright import api, cutout, describe, embed, jobs, pipeline, storage, write_listing
 
 log = logging.getLogger("listright")
 
@@ -55,7 +55,8 @@ def run_one(r, job) -> None:
 def warm_up() -> dict:
     """Load the models before the first job (measured 25 Dec: the first photo took ~6 s longer)."""
     t: dict[str, int] = {}
-    for name, load in (("sam", cutout._sam), ("siglip", embed._siglip), ("writer", write_listing._llm)):
+    for name, load in (("sam", cutout._sam), ("siglip", embed._siglip), ("florence", describe._florence),
+                       ("writer", write_listing._llm)):
         with pipeline.timed(t, name):
             load()
     return t
