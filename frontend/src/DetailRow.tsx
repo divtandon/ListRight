@@ -34,6 +34,7 @@ export function DetailRow({ name, values, value, onChange, pick, similar = [], s
             {asked && (value === pick.likely
               ? <span className="stamp stamp-check" title="ListRight's likely guess: check it">Check</span>
               : <span className="stamp stamp-done">Confirmed</span>)}
+            {!asked && pick?.value && value === pick.value && <span className="stamp stamp-sure">Sure</span>}
           </div>
         ) : (
           <div className="ask">

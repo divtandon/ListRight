@@ -7,12 +7,9 @@ import {
 } from './api'
 import { DetailRow } from './DetailRow'
 import { ListingPreview } from './ListingPreview'
-import { Barcode, Logo } from './Marks'
 
 type Photo = { name: string; url: string; file?: File } // no file: the server's sample photo
 type Tap = { x: number; y: number; shownX: number; shownY: number } // photo pixels + percent of shown size
-
-const STEPS = ['Photo', 'Tap the item', 'Check the details', 'Title']
 
 /** Anyone sees why ListRight exists and can try the sample photo; your own photo and saving need an account. */
 export default function App() {
@@ -47,7 +44,7 @@ export default function App() {
   return (
     <div className="page">
       <header className="masthead">
-        <h1 className="wordmark"><Logo />ListRight</h1>
+        <h1 className="wordmark">List<b>Right</b></h1>
         <nav className="account" aria-label="Account">
           {session === 'in' ? (
             <>
@@ -74,7 +71,7 @@ export default function App() {
             )}
             {view === 'own' && session === 'checking' && <p className="status" role="status">Loading…</p>}
           </div>
-          <Evidence />
+          <Proof />
         </>
       )}
     </div>
@@ -146,7 +143,6 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
   }
 
   const result = run.data
-  const step = !photo ? 0 : !result ? 1 : !write.data ? 2 : 3
   const aspects = choices.data?.[category] ?? {}
   // Only details ListRight looked at count as questions; the rest (Style) are optional dropdowns.
   const open = Object.keys(aspects).filter((a) => result?.details[a] && !details[a]).length
@@ -154,27 +150,8 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
 
   return (
     <>
-      <div className="masthead">
-        <ol className="steps" aria-label="Progress">
-          {STEPS.map((s, i) => (
-            <li key={s} className={i < step ? 'done' : i === step ? 'current' : ''} aria-current={i === step ? 'step' : undefined}>
-              {s}
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <main className="workspace">
-        <div className="label-head">
-          <dl>
-            <div><dt>From</dt><dd>{photo ? photo.name : 'your phone photo'}</dd></div>
-            <div><dt>Background</dt><dd>{result ? 'removed' : 'after your tap'}</dd></div>
-            <div><dt>Photo check</dt><dd>{!result ? 'after your tap'
-              : result.problems.length ? `${result.problems.length} to fix` : 'passed'}</dd></div>
-          </dl>
-          <Barcode />
-        </div>
-        <section className="stage" aria-label="Photo">
+      <main className="tool">
+        <section className="viewer" aria-label="Photo">
           {!photo && (
             <label className="dropzone">
               <input type="file" accept="image/jpeg,image/png" onChange={(e) => choose(e.target.files?.[0])} />
@@ -224,15 +201,18 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
           {result && (
             <div className="photo-check">
               <h2>Photo check</h2>
-              {result.problems.length === 0
-                ? <p className="ok">Sharp, bright enough, and the item fills the frame.</p>
-                : <ul>{result.problems.map((p) => <li key={p.code}>{p.message}</li>)}</ul>}
+              <ul>
+                <li className="ok">✓ Background removed</li>
+                {result.problems.length === 0
+                  ? <li className="ok">✓ Sharp, bright, item fills the frame</li>
+                  : result.problems.map((p) => <li key={p.code} className="warn">{p.message}</li>)}
+              </ul>
             </div>
           )}
         </section>
 
-        <section className="panel" aria-label="Listing">
-          {!result ? <Explainer /> : (
+        <section className="sheet" aria-label="Listing">
+          {!result ? <Explainer sample={sample} /> : (
             <>
               <h2 className="panel-title">Check the details</h2>
               <p className="panel-lede">
@@ -295,75 +275,73 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
   )
 }
 
-function Explainer() {
+function Explainer({ sample }: { sample: boolean }) {
   return (
     <div className="explainer">
-      <h2>What you get</h2>
-      <dl>
-        <dt>A clean product photo</dt>
-        <dd>The item cut out onto white, so buyers see the chair and not your room.</dd>
-        <dt>A photo check</dt>
-        <dd>Too dark, blurry, too small or too far away, with what to fix.</dd>
-        <dt>Details buyers filter by</dt>
-        <dd>Category, type, color and style from eBay's own lists. Clear calls are filled in; close calls come pre-filled for you to check, or as two or three choices to tap.</dd>
-        <dt>A title that doesn't make things up</dt>
-        <dd>Written only from details you confirmed. Anything else gets cut.</dd>
-      </dl>
+      <h2>{sample ? 'Tap the lamp to start.' : 'Choose a photo, then tap the item.'}</h2>
+      <p>ListRight cuts it out, checks the photo, and fills in the details buyers filter by, using only eBay's own values.</p>
+      <ul>
+        <li><b>Sure</b> details are filled in.</li>
+        <li><b>Check</b> details are likely: glance at them.</li>
+        <li><b>Pick one</b> means it can't tell: tap the right choice.</li>
+      </ul>
     </div>
   )
 }
 
+const CUTOUT_URL = `${import.meta.env.BASE_URL}sample-cutout.jpg`
+
 function Story({ view, onSample, onOwn }: { view: string; onSample: () => void; onOwn: () => void }) {
   return (
     <section className="story" aria-labelledby="story-title">
-      <h2 id="story-title">Turn a phone photo into an eBay listing buyers can find.</h2>
-      <p className="story-lede">
-        Buyers narrow eBay search with filters like Color and Type, and an item shows up only when its details use
-        eBay's own words. ListRight cuts the item out of your photo, fills in details only from eBay's list, and asks
-        you when it isn't sure.
-      </p>
-      <div className="compare">
-        <div className="compare-col them">
-          <h3>A vision AI asked “what color?”</h3>
-          <ul>
-            <li><b>1 in 5</b> answers aren't eBay colors: “wood”, “cream”, “grey”. Buyers filtering by Brown or Gray miss those items.</li>
-            <li><b>39%</b> of its colors are right.</li>
-            <li>It always answers, even when it's guessing.</li>
-          </ul>
-        </div>
-        <div className="compare-col us">
-          <h3>ListRight</h3>
-          <ul>
-            <li><b>0</b> answers off eBay's list. It picks only from eBay's 16 colors.</li>
-            <li><b>88%</b> of the colors it fills in are right. When it can't tell, it offers 2 or 3 to tap, and the right one is there 91% of the time.</li>
-            <li>The title uses only details you confirmed: <b>0 of 20</b> had made-up words.</li>
-          </ul>
+      <div className="story-text">
+        <h2 id="story-title">Buyers filter. Make sure they find your item.</h2>
+        <p>
+          Typed details like “charcoal” or “wood” fall outside eBay's filters, so the buyers looking for exactly your
+          item never see it. ListRight fills in eBay's own values from one photo.
+        </p>
+        <div className="story-actions">
+          <button type="button" className="primary" aria-pressed={view === 'sample'} onClick={onSample}>Try it on a sample photo</button>
+          <button type="button" className="secondary" aria-pressed={view === 'own'} onClick={onOwn}>Use your own photo</button>
         </div>
       </div>
-      <p className="fine">
-        Measured on 200 catalog products ListRight never trained on, against Qwen3.5-2B reading the same photos.
-        A test on real phone photos is still to come.
-      </p>
-      <div className="story-actions">
-        <button type="button" className="primary" aria-pressed={view === 'sample'} onClick={onSample}>Try it with a sample photo</button>
-        <button type="button" className="secondary" aria-pressed={view === 'own'} onClick={onOwn}>Use your own photo</button>
-      </div>
+      <figure className="search" aria-label="Illustration: the same lamp listed two ways in a filtered eBay search">
+        <div className="search-bar"><span>eBay search</span><span className="search-q">floor lamp</span></div>
+        <div className="search-filters"><span>Color: Black</span><span>Type: Floor Lamp</span></div>
+        <div className="search-results">
+          <div className="result miss">
+            <img src={CUTOUT_URL} alt="" />
+            <div><h3>Charcoal standing light</h3><p>Typed by hand: Color “charcoal”, Type “standing light”</p><b>✕ Hidden by both filters</b></div>
+          </div>
+          <div className="result hit">
+            <img src={CUTOUT_URL} alt="" />
+            <div><h3>Black Floor Lamp</h3><p>Filled in by ListRight: Color Black, Type Floor Lamp</p><b>✓ Shows up</b></div>
+          </div>
+        </div>
+        <figcaption>The same lamp, listed two ways. An illustration of how filters match exact values.</figcaption>
+      </figure>
+      <ol className="steps">
+        <li><b>Tap</b>Tap the item; it's cut out onto white.</li>
+        <li><b>Check</b>Blurry, dark or too far away? It says what to fix.</li>
+        <li><b>Confirm</b>eBay values only. Sure ones filled in, close calls for you to pick.</li>
+        <li><b>Copy</b>A title and description with nothing made up.</li>
+      </ol>
     </section>
   )
 }
 
-function Evidence() {
+function Proof() {
   return (
-    <section className="evidence" aria-labelledby="evidence-title">
-      <h2 id="evidence-title">How it decides</h2>
+    <section className="proof" aria-labelledby="proof-title">
+      <h2 id="proof-title">Measured, not promised</h2>
       <dl>
-        <div><dt>Cut out first</dt><dd>You tap the item and SAM 2.1 cuts it out onto white, so the room around it doesn't sway the details.</dd></div>
-        <div><dt>Pick only from eBay's list</dt><dd>SigLIP 2 compares the cut-out with every value eBay allows for that category, with a correction trained on labelled catalog photos.</dd></div>
-        <div><dt>Fill in only when it's sure</dt><dd>A value is filled in only where at most 1 in 10 such answers was wrong in testing. Category is filled in for 99% of products and is right 96.5% of the time. Close calls come pre-filled with a Check stamp, or as 2 or 3 choices.</dd></div>
-        <div><dt>Write only what you confirmed</dt><dd>The title is built from your confirmed details. A small open model (Qwen3.5-0.8B) writes the description, and any sentence that claims something you didn't confirm, like “durable” or “compact”, is cut.</dd></div>
+        <div><dt>0 of 200</dt><dd>answers off eBay's list. A vision AI asked “what color?” gave a non-eBay color 1 time in 5.</dd></div>
+        <div><dt>88%</dt><dd>of the colors it fills in are right. When it can't tell, the right one is in its 2–3 choices 91% of the time.</dd></div>
+        <div><dt>0 of 20</dt><dd>titles with made-up words. Every description sentence is fact-checked against what you confirmed.</dd></div>
       </dl>
       <p className="fine">
-        Free, open models running on CPU. Catalog and sample photo: Amazon Berkeley Objects (CC BY 4.0).{' '}
+        Measured on 200 catalog products ListRight never trained on; a test on real phone photos is still to come.
+        Free, open models (SAM 2.1, SigLIP 2, Qwen3.5-0.8B). Catalog and sample photo: Amazon Berkeley Objects (CC BY 4.0).{' '}
         <a href="https://github.com/divtandon/ListRight">Code and full results</a>
       </p>
     </section>
