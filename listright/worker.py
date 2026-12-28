@@ -28,7 +28,7 @@ def run_one(r, job) -> None:
         if kind == "analyze":
             if key:
                 data = storage.read(key, api.MAX_BYTES)
-            result = api.decode_and_analyze(data, params["x"], params["y"])
+            result = api.decode_and_analyze(data, params["x"], params["y"], params.get("choice"))
         elif kind == "write":
             result = api.write_listing(api.WriteRequest(**params))
         else:

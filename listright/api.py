@@ -164,6 +164,7 @@ def sample_photo():
 @app.post("/analyze")
 async def analyze(request: Request, x: int = Query(ge=0), y: int = Query(ge=0),
                   key: str | None = Query(default=None, max_length=100), sample: bool = False,
+                  choice: int | None = Query(default=None, ge=0, le=2),  # one of SAM's 3 outlines, picked by the seller
                   user: int = Depends(auth.user_or_guest)):
     # shortcut: guests are capped only by the queue limit (503 when full); add a per-IP limit if the Space is abused
     if sample:  # the server's own photo: anyone may try it, any body is ignored
@@ -175,17 +176,17 @@ async def analyze(request: Request, x: int = Query(ge=0), y: int = Query(ge=0),
             raise HTTPException(400, "uploads are off on this server; send the photo in the body")
         await run_in_threadpool(storage.check, key, user, MAX_BYTES)
         if QUEUED:
-            return queue(user, "analyze", {"x": x, "y": y, "key": key})
+            return queue(user, "analyze", {"x": x, "y": y, "key": key, "choice": choice})
         data = await run_in_threadpool(storage.read, key, MAX_BYTES)
         storage.delete(key)
     else:
         data = await read_body(request)
     if QUEUED:
-        return queue(user, "analyze", {"x": x, "y": y}, data)
+        return queue(user, "analyze", {"x": x, "y": y, "choice": choice}, data)
     if busy.locked():
         raise HTTPException(503, "busy with another photo; try again in a few seconds")
     async with busy:
-        return await run_in_threadpool(decode_and_analyze, data, x, y)  # off the event loop: ~6 s of CPU work
+        return await run_in_threadpool(decode_and_analyze, data, x, y, choice)  # off the event loop: ~6 s of CPU work
 
 
 async def read_body(request: Request) -> bytes:
@@ -300,12 +301,12 @@ def write_listing(req: WriteRequest) -> dict:
     return plain(draft)
 
 
-def decode_and_analyze(data: bytes, x: int, y: int) -> dict:
+def decode_and_analyze(data: bytes, x: int, y: int, choice: int | None = None) -> dict:
     image = decode(data)
     h, w = image.shape[:2]
     if x >= w or y >= h:
         raise HTTPException(422, f"tap ({x}, {y}) is outside the {w}x{h} photo")
-    return analyze_photo(image, x, y)
+    return analyze_photo(image, x, y, choice)
 
 
 def decode(data: bytes) -> np.ndarray:
@@ -335,15 +336,20 @@ def search(vec, k, category):
         return similar_db(vec, conn, k, category)
 
 
-def analyze_photo(image: np.ndarray, x: int, y: int) -> dict:
+def analyze_photo(image: np.ndarray, x: int, y: int, choice: int | None = None) -> dict:
     timings: dict[str, int] = {}
-    listing = pipeline.run(image, x, y, search=search, write_draft=False, timings=timings)
-    out = plain({f.name: getattr(listing, f.name) for f in fields(listing) if f.name != "cutout"})
-    ok, jpg = cv2.imencode(".jpg", listing.cutout, [cv2.IMWRITE_JPEG_QUALITY, 90])
-    out["cutout_jpeg"] = base64.b64encode(jpg.tobytes()).decode() if ok else None
+    listing = pipeline.run(image, x, y, search=search, write_draft=False, timings=timings, choice=choice)
+    out = plain({f.name: getattr(listing, f.name) for f in fields(listing) if f.name not in ("cutout", "outlines")})
+    out["cutout_jpeg"] = jpeg64(listing.cutout, 90)
+    out["outlines"] = [{"index": i, "jpeg": jpeg64(small, 80)} for i, small in listing.outlines]
     log.info("analyzed", extra={"fields": {
         "category": listing.category.value, "problems": [p.code for p in listing.problems], "ms": timings}})
     return out
+
+
+def jpeg64(bgr: np.ndarray, quality: int) -> str | None:
+    ok, jpg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return base64.b64encode(jpg.tobytes()).decode() if ok else None
 
 
 def plain(obj):

@@ -70,7 +70,7 @@ def test_analyze_with_a_key_queues_only_the_key(monkeypatch):
         worker.api.app.dependency_overrides.clear()
     assert res.status_code == 202 and checked == [(KEY, 7)]
     _, kind, params, data = jobs.next_job(r, 0)
-    assert params == {"x": 1, "y": 2, "key": KEY} and data == b""  # no photo bytes through Redis
+    assert params == {"x": 1, "y": 2, "key": KEY, "choice": None} and data == b""  # no photo bytes through Redis
 
 
 def test_worker_reads_from_storage_and_deletes_only_when_the_job_has_ended(monkeypatch):
@@ -78,13 +78,13 @@ def test_worker_reads_from_storage_and_deletes_only_when_the_job_has_ended(monke
     monkeypatch.setattr(storage, "read", lambda key, max_bytes: b"photo")
     monkeypatch.setattr(storage, "delete", deleted.append)
 
-    monkeypatch.setattr(worker.api, "decode_and_analyze", lambda data, x, y: {"got": data.decode()})
+    monkeypatch.setattr(worker.api, "decode_and_analyze", lambda data, x, y, choice: {"got": data.decode()})
     ok = jobs.enqueue(r, 7, "analyze", {"x": 1, "y": 2, "key": KEY})
     worker.run_one(r, jobs.next_job(r, 0))
     assert jobs.status(r, ok, 7)["result"] == {"got": "photo"} and deleted == [KEY]
 
     deleted.clear()
-    monkeypatch.setattr(worker.api, "decode_and_analyze", lambda data, x, y: 1 / 0)
+    monkeypatch.setattr(worker.api, "decode_and_analyze", lambda data, x, y, choice: 1 / 0)
     crash = jobs.enqueue(r, 7, "analyze", {"x": 1, "y": 2, "key": KEY})
     worker.run_one(r, jobs.next_job(r, 0))
     assert jobs.status(r, crash, 7) == {"status": "queued"} and deleted == []  # the retry needs the photo

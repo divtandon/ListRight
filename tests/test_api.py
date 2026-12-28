@@ -82,10 +82,12 @@ class FakeDB:
         yield type("Conn", (), {"execute": lambda self, q: None})()
 
 
-def fake_run(image, x, y, search, write_draft=True, timings=None):
-    return Listing(problems=[], cutout=np.full((20, 20, 3), 255, np.uint8),
+def fake_run(image, x, y, search, write_draft=True, timings=None, choice=None):
+    white = np.full((20, 20, 3), 255, np.uint8)
+    return Listing(problems=[], cutout=white,
                    category=Pick("CHAIR", 0.1, float("inf"), None), details={}, matches=[],
-                   draft=Draft("Black Chair", "A black chair.", False), values_source="test")
+                   draft=Draft("Black Chair", "A black chair.", False), values_source="test",
+                   outline=choice or 0, outlines=[(0, white), (2, white)])
 
 
 @pytest.mark.parametrize("up, status", [(True, 200), (False, 503)])
@@ -105,6 +107,13 @@ def test_analyze_returns_listing(monkeypatch):
                                 "options": [], "likely": None}
     assert body["draft"]["title"] == "Black Chair"
     assert body["cutout_jpeg"]
+    assert [o["index"] for o in body["outlines"]] == [0, 2] and all(o["jpeg"] for o in body["outlines"])
+
+
+def test_analyze_cuts_out_the_outline_the_seller_picked(monkeypatch):
+    monkeypatch.setattr(api.pipeline, "run", fake_run)
+    assert client.post("/analyze?x=5&y=5&choice=2", content=jpeg(40, 30)).json()["outline"] == 2
+    assert client.post("/analyze?x=5&y=5&choice=3", content=jpeg(40, 30)).status_code == 422  # SAM gives 3
 
 
 @pytest.mark.parametrize("query, content, status", [

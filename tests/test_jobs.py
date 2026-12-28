@@ -48,11 +48,11 @@ def test_job_goes_queued_running_done_and_only_its_owner_sees_it(monkeypatch):
     assert jobs.status(r, job_id, 8) is None  # someone else's job looks like it doesn't exist
 
     seen = {}
-    monkeypatch.setattr(worker.api, "decode_and_analyze", lambda data, x, y: seen.update(data=data, xy=(x, y)) or {"ok": 1})
+    monkeypatch.setattr(worker.api, "decode_and_analyze", lambda data, x, y, choice: seen.update(data=data, xy=(x, y), choice=choice) or {"ok": 1})
     job = jobs.next_job(r, timeout_s=0)
     assert jobs.status(r, job_id, 7) == {"status": "running"}
     worker.run_one(r, job)
-    assert seen == {"data": b"photo", "xy": (3, 4)}
+    assert seen == {"data": b"photo", "xy": (3, 4), "choice": None}
     assert jobs.status(r, job_id, 7) == {"status": "done", "result": {"ok": 1}}
     assert r.get(f"job:{job_id}:data") is None  # the photo isn't kept after it's read
 
@@ -60,7 +60,7 @@ def test_job_goes_queued_running_done_and_only_its_owner_sees_it(monkeypatch):
 def test_bad_photo_becomes_a_readable_error_and_a_crash_a_generic_one(monkeypatch):
     r = FakeRedis()
 
-    def bad(data, x, y): raise HTTPException(422, "tap is outside the photo")
+    def bad(data, x, y, choice=None): raise HTTPException(422, "tap is outside the photo")
     monkeypatch.setattr(worker.api, "decode_and_analyze", bad)
     a = jobs.enqueue(r, 1, "analyze", {"x": 0, "y": 0}, b"x")
     worker.run_one(r, jobs.next_job(r, 0))
@@ -102,7 +102,7 @@ def test_crash_is_retried_with_the_photo_then_lands_on_the_failed_list(monkeypat
     r = FakeRedis()
     calls = []
 
-    def flaky(data, x, y):
+    def flaky(data, x, y, choice=None):
         calls.append(data)
         raise MemoryError
     monkeypatch.setattr(worker.api, "decode_and_analyze", flaky)
@@ -120,7 +120,7 @@ def test_crash_is_retried_with_the_photo_then_lands_on_the_failed_list(monkeypat
 def test_seller_mistake_is_not_retried(monkeypatch):
     r = FakeRedis()
 
-    def bad(data, x, y): raise HTTPException(422, "tap is outside the photo")
+    def bad(data, x, y, choice=None): raise HTTPException(422, "tap is outside the photo")
     monkeypatch.setattr(worker.api, "decode_and_analyze", bad)
     job_id = jobs.enqueue(r, 1, "analyze", {"x": 0, "y": 0}, b"x")
     worker.run_one(r, jobs.next_job(r, 0))

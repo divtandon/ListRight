@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from listright import allowed_values, ebay
-from listright.cutout import cut_out
+from listright.cutout import cut_out_options
 from listright.describe import caption
 from listright.photo_checks import Problem, check_photo
 from listright.pick_details import MAX_VALUES, Pick, image_vector, pick_aspect, pick_category
@@ -44,6 +44,8 @@ class Listing:
     caption: str = ""                                       # what Florence-2 saw in the whole photo
     suggestions: list[dict] = field(default_factory=list)   # up to 3 eBay leaf categories, best first
     vector: list[float] = field(default_factory=list)       # the cut-out's SigLIP vector, for /details
+    outline: int = 0                                         # which of SAM's options was cut out
+    outlines: list = field(default_factory=list)             # (index, small BGR preview) the seller can switch to
 
 
 def values_file() -> str:
@@ -104,7 +106,7 @@ def timed(timings: dict, step: str):
 
 
 def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = True,
-        timings: dict | None = None) -> Listing:
+        timings: dict | None = None, choice: int | None = None) -> Listing:
     """search(vec, k, category) -> list[Match]: in-memory NumPy by default; the API passes pgvector.
 
     write_draft=False: the web page writes the title later, after the seller confirms the details.
@@ -112,7 +114,7 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
     """
     t = {} if timings is None else timings
     with timed(t, "cutout"):
-        white, mask = cut_out(image, x, y)
+        white, mask, outlines, outline = cut_out_options(image, x, y, choice)
     with timed(t, "checks"):
         problems = check_photo(image, mask)
     cut_pil = Image.fromarray(cv2.cvtColor(white, cv2.COLOR_BGR2RGB))
@@ -135,7 +137,7 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
         found = ([ebay.categories()[ebay_id(category.value)]] if category.value else []) \
             + list(ebay.suggest(seen)) + list(ebay.suggest(seen_cut))
     seen_info = {"caption": seen, "suggestions": list({c["id"]: c for c in found}.values())[:3],
-                 "vector": [round(float(v), 5) for v in vec]}
+                 "vector": [round(float(v), 5) for v in vec], "outline": outline, "outlines": outlines}
     if category.value is None:  # not one of our 10 for sure: similar items from any category
         with timed(t, "search"):
             matches = search(vec, k=5, category=None)
@@ -214,8 +216,8 @@ SHOWN = ["Type", "Color", "Material", "Style"]  # shown for every category that 
 def details_for(category_id: str, vec: np.ndarray) -> dict:
     """What the page asks about for one eBay category: eBay's required details, then Type, Color,
     Material and Style. Each row has eBay's values (empty = typed, like Brand) and, where ListRight
-    looked, its pick. "Sure" only where it was measured: Color in our 10 categories. Elsewhere Color
-    is at most "likely" (a Check stamp); other required details get a short list, no pre-filled answer.
+    looked, its pick. "Sure" only where it was measured: our 10 categories. Elsewhere Color and Type
+    are at most "likely" (a Check stamp); other required details get a short list, no pre-filled answer.
     Raises ebay.Unavailable when the category's details can't be fetched.
     """
     aspects = ebay.aspects(category_id)
@@ -229,7 +231,7 @@ def details_for(category_id: str, vec: np.ndarray) -> dict:
             pick = pick_aspect(vec, ours or "item", name, values)
             if name not in PREDICTED:  # zero-shot Style was right 16% of the time: offer, don't pre-fill
                 pick = replace(pick, value=None, likely=None)
-            elif name == "Color" and not ours and pick.value:  # calibrated on home items only
+            elif not ours and pick.value:  # Color and Type were calibrated on our 10 home categories only
                 pick = replace(pick, value=None, likely=pick.value)
         rows.append({"name": name, "required": aspects[name]["required"], "values": values, "pick": pick})
     return {"category": ebay.categories()[category_id], "rows": rows, "more": [a for a in aspects if a not in names]}

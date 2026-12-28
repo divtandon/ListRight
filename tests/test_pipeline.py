@@ -58,7 +58,8 @@ def stub_models(monkeypatch, img, category):
     import numpy as np
     from listright import ebay
     from listright.pick_details import Pick
-    monkeypatch.setattr(pipeline, "cut_out", lambda image, x, y: (img, np.ones(img.shape[:2], bool)))
+    monkeypatch.setattr(pipeline, "cut_out_options",
+                        lambda image, x, y, choice=None: (img, np.ones(img.shape[:2], bool), [(0, img)], choice or 0))
     monkeypatch.setattr(pipeline, "check_photo", lambda image, mask: [])
     monkeypatch.setattr(pipeline, "image_vector", lambda pil: np.zeros(768))
     monkeypatch.setattr(pipeline, "caption", lambda pil: "a lamp on a stand")
@@ -154,6 +155,7 @@ def test_details_for_says_sure_only_where_it_was_measured(monkeypatch):
     assert list(rows) == ["Brand", "Type", "Department", "Color"]   # required first, then the shown ones
     assert rows["Brand"]["values"] == [] and rows["Brand"]["pick"] is None  # typed, never picked
     assert rows["Color"]["pick"].value is None and rows["Color"]["pick"].likely == "Black"  # not ours: Check at most
+    assert rows["Type"]["pick"].value is None and rows["Type"]["pick"].likely is not None  # Type too
     assert rows["Department"]["pick"].value is None and rows["Department"]["pick"].likely is None
     assert rows["Department"]["pick"].options == ["Adults", "Kids"]
     assert fan["more"] == ["Lumens"]
