@@ -165,8 +165,8 @@ describe('App', () => {
 
   it('shows a logged-out visitor why to use it and the sample photo, without asking to log in', async () => {
     setup(async () => ok(listing), loggedOut)
-    expect(screen.getByRole('heading', { name: /eBay listing buyers can find/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try it with a sample photo' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Make sure they find your item/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try it on a sample photo' })).toBeInTheDocument()
     expect(await screen.findByText('Tap the lamp, the item for sale.')).toBeInTheDocument()
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
   })
