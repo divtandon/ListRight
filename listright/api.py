@@ -244,8 +244,10 @@ class DetailsRequest(BaseModel):
 
 
 @app.post("/details")
-async def details(req: DetailsRequest, user: int = Depends(auth.user_or_guest)):
+async def details(req: DetailsRequest, request: Request, user: int = Depends(auth.user_or_guest)):
     """The details eBay accepts for the chosen category, with ListRight's picks from the photo."""
+    if not lookup_allowed(auth.client_ip(request)):  # may ask eBay: same per-visitor cap as /categories
+        raise HTTPException(429, "too many lookups; try again in a few minutes")
     if req.category_id not in ebay.categories():
         raise HTTPException(422, "not an eBay leaf category")
     vec = np.asarray(req.vector, np.float32)

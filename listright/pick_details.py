@@ -111,9 +111,14 @@ def prompts(aspect: str, values: list[str], thing: str) -> list[str]:
     return [template.format(value=v.lower(), thing=thing) for v in values]
 
 
-@lru_cache(maxsize=1024)
 def text_vectors(texts: tuple[str, ...]) -> np.ndarray:
-    """embed_texts, remembered: a category's value prompts are the same for every photo."""
+    """embed_texts, remembered for lists up to 300 values (~1 MB each, 64 kept): a category's
+    value prompts are the same for every photo."""
+    return _remembered(texts) if len(texts) <= 300 else embed_texts(list(texts))
+
+
+@lru_cache(maxsize=64)
+def _remembered(texts: tuple[str, ...]) -> np.ndarray:
     return embed_texts(list(texts))
 
 

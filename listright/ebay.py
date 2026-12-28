@@ -63,7 +63,9 @@ def simplify(aspects: list[dict]) -> dict:
 
 _token: tuple[str, float] | None = None
 _lock = threading.Lock()
-DAILY_BUDGET = 4000  # eBay allows the Taxonomy API 5,000 calls a day; past this, work offline until tomorrow
+# eBay allows the Taxonomy API 5,000 calls a day. Counted per process: the API and the worker together
+# stay under it. Past this, work offline until tomorrow.
+DAILY_BUDGET = 2000
 _spent: list = [time.strftime("%Y-%m-%d"), 0]
 
 
