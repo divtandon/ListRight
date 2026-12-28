@@ -334,3 +334,21 @@ best, the right category is in the top 3 about 6 times in 10, so the seller's wo
 "What is it?" first, and says that is why. Details for categories outside our 10 come straight from eBay's
 own value lists; Color and Type are guessed only when eBay's list has at most 300 values, and they are
 never marked "sure" there (no calibration data outside our 10).
+
+## Cut-out on real photos: let the seller pick the outline (28 Dec)
+
+On 28 of the seller's phone photos (taps estimated by hand), the cut-out was wrong 10 times:
+4 because the estimated tap missed the item (a real seller taps the item; the page offers "tap a
+different spot"), 3 because SAM's right outline was there but the "largest that isn't the whole
+scene" rule picked one that spilled onto the wall or floor (an LED floor-lamp rod, a TV, a glass
+bathroom scale), and 3 thin or see-through items where none of SAM's 3 outlines was right (a bike
+frame, a model on a thin pole, a TV reflection).
+
+A better rule was tried first: SAM's stability score (does the mask hold when the cut-off moves).
+It doesn't separate them: the spilled lamp and scale masks scored 0.20, the correct whole gaming
+chair 0.14 and whole sofa 0.28. From one tap SAM can't tell "the chair" from "the chair and the wall",
+so the page now shows SAM's other outlines as small previews and the seller picks one; it fixes the 3
+spilled photos. Each option gets the same second (box) pass as the default, so its preview is exactly
+what picking it cuts out (SAM on a 12 MP photo: about 1.5 s with the options). The default pick is
+unchanged, so the pasted-photo numbers above still hold. Not fixed: the 3 thin or see-through items;
+"tap the background to remove it" (negative taps) is the next step for those.
