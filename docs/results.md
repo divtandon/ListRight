@@ -294,3 +294,21 @@ For chairs the "sure" cut-off missed its target on test (19% wrong, not ≤ 10%;
 **Multicolor pixel rule: not shipped.** Two big, far-apart colour clusters (k-means, Lab) in the item's pixels, tuned on half of 1,199 catalog photos to flag ≤ 5% of single-colour products, caught only **10.6%** of two-tone products on the other half and flagged **6.0%** of single-colour ones. Catalog photos are shot on white, so white parts vanish (a black-and-white chair reads as black), and "Multi" rugs have many colours, not two. Instead, when Color is not sure, "Multicolor" is always one of the buttons.
 
 Still to do: all of this is on catalog photos; the 50 phone photos are the real test, and should record Type.
+
+## "Not one of my items" check (28 Dec)
+
+Before picking details, ListRight compares the cut-out with all 6,363 catalog products. If even
+the closest is below a cosine similarity of **0.65**, the photo gets a problem ("This doesn't look like
+one of the home items ListRight covers…") and the category is left for the seller to pick.
+Script: `scripts/scope_eval.py` (the seller photos stay private, so the CSV is not in the repo).
+
+| Set | Photos | Closest-match similarity (min / median) | Passes at 0.65 |
+|---|---|---|---|
+| Pasted held-out catalog items (own entry left out) | 160 | 0.651 / 0.885 | 160 / 160 |
+| Seller's own photos of home items | 10 | 0.673 / 0.784 | 10 / 10 |
+| Seller's photos that aren't home items (street, laptop, TV, sneakers, bike, kitchen appliances…) | 19 | 0.540 / 0.647 | 8 / 19 (11 caught) |
+
+Honest limits: the cut-off was picked on these same photos, so the numbers are optimistic, and 10 home
+photos are too few to promise 100%. The sets overlap: catching all 19 wrong photos (cut-off 0.75)
+would also flag 2 of the 10 home items, so the check favours letting a real item through; 8 of the
+19 wrong photos still pass.

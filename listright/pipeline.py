@@ -26,6 +26,11 @@ ASPECTS = ["Type", "Color", "Material", "Style"]  # offered to the seller when t
 # zero-shot Style was right 16% of the time and Material 51.5% when it answered (5-17% for lamps and
 # tables), far below the 90% bar Color and Category meet (docs/results.md, 24 Dec).
 PREDICTED = ["Type", "Color"]
+# Below this, even the closest of the 6,363 catalog products is far away: probably not a home item
+# ListRight covers (a sneaker, a street). Picked on data/eval/scope_eval.csv (scripts/scope_eval.py).
+MIN_CATALOG_SIMILARITY = 0.65
+NOT_HOME_ITEM = ("This doesn't look like one of the home items ListRight covers (furniture, lamps, rugs, "
+                 "decor). Pick the category yourself if it is one.")
 
 
 @dataclass
@@ -114,8 +119,14 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
 
     market = values_file()
     table = allowed_values.load(market)
+    with timed(t, "scope"):
+        closest = search(vec, k=1, category=None)
+    closeness = closest[0].similarity if closest else 0.0
     with timed(t, "pick_category"):
         category = pick_category(vec)
+    if closeness < MIN_CATALOG_SIMILARITY:  # don't guess a category for something we don't cover
+        problems.append(Problem("not_home_item", NOT_HOME_ITEM, closeness, MIN_CATALOG_SIMILARITY))
+        category = Pick(None, category.score, category.margin, category.runner_up)
     if category.value is None:  # not sure of the category: ask the seller; similar items from any category
         with timed(t, "search"):
             matches = search(vec, k=5, category=None)
