@@ -1,0 +1,6 @@
+# Store text files with LF in git; Windows checkouts still work in VS Code
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+# Alembic template, not project code: keep it out of GitHub language stats
+*.mako linguist-vendored

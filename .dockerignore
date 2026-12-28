@@ -1,0 +1,13 @@
+# Keep the build small and secrets out of the image.
+.git
+.venv
+.env
+data
+docs
+tests
+scripts
+**/__pycache__
+frontend/node_modules
+frontend/dist
+CLAUDE.local.md
+*.md

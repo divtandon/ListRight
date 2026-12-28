@@ -1,0 +1,5 @@
+{
+  "photos": 20,
+  "category_correct": 16,
+  "mask_iou_median": 0.913
+}

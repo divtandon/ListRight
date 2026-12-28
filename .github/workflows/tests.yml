@@ -1,0 +1,64 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:                                 # same image as docker-compose.yml, so the pgvector tests run in CI
+        image: pgvector/pgvector:1.0.0-pg17
+        env:
+          POSTGRES_USER: listright
+          POSTGRES_PASSWORD: listright
+          POSTGRES_DB: listright
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U listright" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip                      # reuses downloaded wheels (torch is ~200 MB) between runs
+
+      - name: Install dependencies
+        # CPU torch first from PyTorch's own index; otherwise Linux pip may pick the multi-GB CUDA build
+        run: |
+          pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+
+      - name: Run tests
+        run: pytest -q
+
+      - uses: actions/cache@v4            # SigLIP 2 + SAM 2.1 weights (~550 MB), downloaded once
+        with:
+          path: ~/.cache/huggingface
+          key: hf-siglip2-base-sam2.1-tiny
+
+      - name: Eval regression gate        # fails if cut-out IoU or category accuracy drops (evals/ci/)
+        run: python scripts/ci_eval.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci           # exact versions from package-lock.json
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build    # tsc type-check (strict) + production bundle

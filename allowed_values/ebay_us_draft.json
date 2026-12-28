@@ -1,0 +1,303 @@
+{
+ "_source": "DRAFT written from memory on 22 Dec 2026, NOT verified against eBay. Used only until scripts/fetch_ebay_aspects.py writes ebay_us.json.",
+ "CHAIR": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "SOFA": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "RUG": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "TABLE": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "WALL_ART": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "LAMP": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "PLANTER": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "JAR": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "STOOL_SEATING": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ },
+ "PILLOW": {
+  "ebay_category_id": null,
+  "ebay_category_name": null,
+  "aspects": {
+   "Color": {
+    "required": false,
+    "mode": "SELECTION_ONLY",
+    "multi": true,
+    "values": [
+     "Multicolor",
+     "Gold",
+     "Silver",
+     "Bronze",
+     "Clear",
+     "Gray",
+     "Beige",
+     "White",
+     "Black",
+     "Brown",
+     "Blue",
+     "Green",
+     "Red",
+     "Pink",
+     "Purple",
+     "Yellow",
+     "Orange"
+    ]
+   }
+  }
+ }
+}

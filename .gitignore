@@ -1,0 +1,31 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets (eBay app keys)
+.env
+
+# Data and model weights are large; keep them out of git
+data/*
+!data/.gitkeep
+*.pt
+*.safetensors
+
+# Frontend
+node_modules/
+dist/
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Personal Claude Code context
+CLAUDE.local.md
+
+# Private career notes (full original plan incl. job-search context)
+docs/private-notes.md
+
+# Private working notes, kept out of the public repo
+CLAUDE.md

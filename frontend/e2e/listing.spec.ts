@@ -1,0 +1,56 @@
+import { expect, test } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+
+// A catalog chair pasted onto a room photo (evals/ci, ABO CC BY 4.0); (332, 357) is a point on the chair.
+const PHOTO = fileURLToPath(new URL('../../evals/ci/photos/A1Fi-U4nSQL.jpg', import.meta.url))
+const ON_ITEM = { x: 332, y: 357 }
+
+test('a new seller goes from photo to saved listing', async ({ page }) => {
+  await page.goto('/')
+
+  // Sign up with a fresh account every run (your own photo needs an account; the sample doesn't)
+  await page.getByRole('button', { name: 'Use your own photo' }).click()
+  await page.getByRole('button', { name: 'New here? Create an account' }).click()
+  await page.getByLabel('Email').fill(`e2e-${Date.now()}@example.com`)
+  await page.getByLabel('Password').fill('e2e-password-1')
+  await page.getByRole('button', { name: 'Create account' }).click()
+
+  // Choose the photo, then tap the chair: photo pixels -> where that pixel is on screen
+  await page.locator('input[type=file]').first().setInputFiles(PHOTO)
+  const target = page.getByRole('button', { name: /Tap the item you are selling/ })
+  const img = target.locator('img')
+  await expect(img).toHaveJSProperty('complete', true)
+  const natural = await img.evaluate((el: HTMLImageElement) => ({ w: el.naturalWidth, h: el.naturalHeight }))
+  await img.scrollIntoViewIfNeeded()
+  const box = (await img.boundingBox())!
+  await page.mouse.click(box.x + (ON_ITEM.x / natural.w) * box.width, box.y + (ON_ITEM.y / natural.h) * box.height)
+
+  // Cut-out, photo check and details come back from the worker
+  await expect(page.getByAltText('The item cut out onto a white background')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Photo check' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Check the details' })).toBeVisible()
+  await expect(page.getByLabel('Category')).toHaveValue('CHAIR')
+
+  // Write, then save; the saved listing shows up under My listings
+  await page.getByRole('button', { name: 'Write title and description' }).click()
+  await expect(page.getByRole('button', { name: 'Save listing' })).toBeVisible()
+  const title = await page.getByRole('article', { name: 'Your listing' }).locator('.preview-title').textContent()
+  await page.getByRole('button', { name: 'Save listing' }).click()
+  await expect(page.getByRole('button', { name: 'Saved to My listings' })).toBeDisabled()
+
+  await page.getByRole('navigation', { name: 'Account' }).getByRole('button', { name: 'My listings' }).click()
+  await expect(page.locator('ol.saved > li')).toHaveCount(1)
+  if (title) await expect(page.locator('ol.saved h3')).toHaveText(title)
+})
+
+test('a visitor without an account runs the sample photo', async ({ page }) => {
+  await page.goto('/')
+  const target = page.getByRole('button', { name: /Tap the item you are selling/ })
+  const img = target.locator('img')
+  await expect(img).toHaveJSProperty('complete', true)
+  await img.scrollIntoViewIfNeeded()
+  const box = (await img.boundingBox())!
+  await page.mouse.click(box.x + (339 / 768) * box.width, box.y + (274 / 768) * box.height) // on the lamp
+  await expect(page.getByLabel('Category')).toHaveValue('LAMP')
+  await expect(page.getByRole('button', { name: /Save listing/ })).toHaveCount(0)
+})

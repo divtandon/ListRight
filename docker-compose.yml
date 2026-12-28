@@ -1,0 +1,75 @@
+# Local services for ListRight. Start: docker compose up -d   Stop: docker compose down
+# Ports bind to 127.0.0.1 only, so nothing is reachable from other machines on your network.
+services:
+  db:
+    image: pgvector/pgvector:1.0.0-pg17   # Postgres 17 + pgvector 1.0 (Neon also runs PG 17)
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-listright}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-listright}
+      POSTGRES_DB: ${POSTGRES_DB:-listright}
+    ports: ["127.0.0.1:5433:5432"]   # 5433: a Windows-installed Postgres already uses 5432
+    shm_size: 1g                           # parallel HNSW index builds need shared memory
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U listright"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # S3-compatible storage: the browser uploads photos here with presigned URLs (listright/storage.py).
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    environment:
+      S3_ACCESS_KEY: ${LOCAL_S3_ACCESS_KEY:-listright}
+      S3_SECRET_KEY: ${LOCAL_S3_SECRET_KEY:-listright-dev-only}   # local only: S3_* in .env are the real AWS keys
+    # Writes the one S3 identity from the env above (no anonymous access), then starts.
+    # $$ = a literal $ for the container's shell, not a compose variable.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"listright","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}'
+        "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json &&
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -master.volumeSizeLimitMB=256
+    ports: ["127.0.0.1:8333:8333"]
+    volumes: [uploads:/data]
+
+  app:
+    build: .
+    depends_on: &deps
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      storage: {condition: service_started}
+    environment: &env
+      DATABASE_URL: postgresql://${POSTGRES_USER:-listright}:${POSTGRES_PASSWORD:-listright}@db:5432/${POSTGRES_DB:-listright}
+      REDIS_URL: redis://redis:6379/0
+      LISTRIGHT_JWT_SECRET: ${LISTRIGHT_JWT_SECRET:-}   # from .env; empty = random per start
+      S3_ENDPOINT: http://storage:8333          # how the app and worker reach storage
+      S3_PUBLIC_ENDPOINT: http://localhost:8333 # how the browser reaches it (the presigned URL is signed for this)
+      S3_ACCESS_KEY: ${LOCAL_S3_ACCESS_KEY:-listright}
+      S3_SECRET_KEY: ${LOCAL_S3_SECRET_KEY:-listright-dev-only}
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      retries: 20
+
+  # Runs the models; the app only queues work for it. Same image, different command.
+  worker:
+    build: .
+    command: ["python", "-m", "listright.worker"]
+    restart: unless-stopped
+    depends_on: *deps
+    environment: *env
+    # Reuse the models already downloaded on this laptop instead of fetching ~3 GB again.
+    volumes: ["${HF_CACHE:-~/.cache/huggingface}:/cache/huggingface"]
+
+volumes:
+  pgdata:
+  uploads:

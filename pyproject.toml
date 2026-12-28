@@ -1,0 +1,9 @@
+[project]
+name = "listright"
+version = "0.1.0"
+description = "Photo to eBay-valid listing details: cut the item out, check the photo, pick only allowed values."
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
