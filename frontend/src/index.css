@@ -117,6 +117,11 @@ html { font-size: clamp(16px, 0.4vw + 11px, 19px); }
 
 .studio { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 12px; background: #fff; }
 .cutout { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.outlines { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.outlines p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 0.95rem; }
+.outlines button { padding: 0; width: 4.5rem; height: 4.5rem; border: 2px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; overflow: hidden; }
+.outlines button[aria-pressed='true'] { border-color: var(--ink); cursor: default; }
+.outlines img { width: 100%; height: 100%; object-fit: contain; }
 .redo { display: flex; align-items: center; gap: 0.75rem; color: var(--muted); font-size: 0.95rem; }
 .redo img { flex: none; width: 2.75rem; height: 3.6rem; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 .redo .link { font-weight: 700; }

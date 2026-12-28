@@ -9,7 +9,7 @@ import { DetailRow, TextRow } from './DetailRow'
 import { ListingPreview } from './ListingPreview'
 
 type Photo = { name: string; url: string; file?: File } // no file: the server's sample photo
-type Tap = { x: number; y: number; shownX: number; shownY: number } // photo pixels + percent of shown size
+type Tap = { x: number; y: number; shownX: number; shownY: number; choice?: number } // photo pixels + percent of shown size; choice = SAM outline
 
 /** Anyone sees why ListRight exists and can try the sample photo; your own photo and saving need an account. */
 export default function App() {
@@ -90,7 +90,7 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
   const group = useId()
 
   const run = useMutation({
-    mutationFn: (t: Tap) => (photo?.file ? analyze(photo.file, t.x, t.y) : analyzeSample(t.x, t.y)),
+    mutationFn: (t: Tap) => (photo?.file ? analyze(photo.file, t.x, t.y, t.choice) : analyzeSample(t.x, t.y, t.choice)),
     onSuccess: (listing: Listing) => {
       setWhat(listing.caption)
       setWords(listing.caption)
@@ -197,6 +197,18 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
             <div className="studio">
               <img className="cutout" src={`data:image/jpeg;base64,${result.cutout_jpeg}`} alt="The item cut out onto a white background" />
             </div>
+            {tap && result.outlines.some((o) => o.index !== result.outline) && (
+              <div className="outlines" role="group" aria-label="Other outlines of the item">
+                <p>Not the right outline? Pick the one that's your item:</p>
+                {result.outlines.map((o) => (
+                  <button key={o.index} type="button" aria-pressed={o.index === result.outline}
+                    aria-label={o.index === result.outline ? 'Outline shown now' : `Use outline ${o.index + 1}`}
+                    onClick={() => o.index !== result.outline && run.mutate({ ...tap, choice: o.index })}>
+                    <img src={`data:image/jpeg;base64,${o.jpeg}`} alt="" />
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="redo">
               <img src={photo.url} alt="" />
               <span>

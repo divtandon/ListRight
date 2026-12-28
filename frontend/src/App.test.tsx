@@ -23,6 +23,8 @@ const listing: Listing = {
   caption: 'A black and white office chair in a room.',
   suggestions: [chairs, gaming],
   vector: [0.1, 0.2],
+  outline: 0,
+  outlines: [],
 }
 const details: Details = {
   category: chairs,
@@ -192,6 +194,24 @@ describe('App', () => {
     await screen.findByRole('heading', { name: 'What is it?' })
     const analyzeCall = vi.mocked(fetch).mock.calls.find(([u]) => String(u).includes('/analyze'))!
     expect(String(analyzeCall[0])).toMatch(/\/analyze\?x=\d+&y=\d+$/)
+  })
+
+  it('cuts out the outline the seller picks instead', async () => {
+    const outlines = [{ index: 0, jpeg: 'AAAA' }, { index: 2, jpeg: 'BBBB' }]
+    const user = setup(async () => ok({ ...listing, outline: 0, outlines }))
+    await pickAndTap(user)
+    expect(await screen.findByRole('button', { name: 'Outline shown now' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Use outline 3' }))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('/analyze'))).toHaveLength(2))
+    const again = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('/analyze'))[1]
+    expect(String(again[0])).toMatch(/\/analyze\?x=\d+&y=\d+&choice=2$/) // same tap, other outline
+  })
+
+  it('offers no outlines when SAM had only the one it used', async () => {
+    const user = setup(async () => ok({ ...listing, outline: 0, outlines: [{ index: 0, jpeg: 'AAAA' }] }))
+    await pickAndTap(user)
+    await screen.findByRole('heading', { name: 'What is it?' })
+    expect(screen.queryByRole('group', { name: 'Other outlines of the item' })).toBeNull()
   })
 
   it("shows the server's reason when it refuses the photo", async () => {
