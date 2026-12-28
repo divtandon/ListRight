@@ -63,10 +63,12 @@ def stub_models(monkeypatch, img, category):
     monkeypatch.setattr(pipeline, "check_photo", lambda image, mask: [])
     monkeypatch.setattr(pipeline, "image_vector", lambda pil: np.zeros(768))
     monkeypatch.setattr(pipeline, "caption", lambda pil: "a lamp on a stand")
-    monkeypatch.setattr(ebay, "suggest", lambda text: ({"id": "1", "name": "Lamps", "path": "Home > Lamps"},
-                                                       {"id": "2", "name": "Models", "path": "Toys > Models"}))
+    asked = []
+    monkeypatch.setattr(ebay, "suggest", lambda text: asked.append(text) or (
+        {"id": "1", "name": "Lamps", "path": "Home > Lamps"}, {"id": "2", "name": "Models", "path": "Toys > Models"}))
     monkeypatch.setattr(pipeline, "pick_category", lambda vec: category)
     monkeypatch.setattr(pipeline, "pick_aspect", lambda vec, cat, aspect, values: Pick(None, 0.0, 0.0, None))
+    return asked
 
 
 def match(sim):
@@ -89,9 +91,10 @@ def test_captions_become_ebay_suggestions_with_our_sure_category_first(monkeypat
     import numpy as np
     from listright.pick_details import Pick
     img = np.zeros((40, 40, 3), np.uint8)
-    stub_models(monkeypatch, img, Pick("CHAIR", 0.9, 0.5, "SOFA"))
+    asked = stub_models(monkeypatch, img, Pick("CHAIR", 0.9, 0.5, "SOFA"))
     r = pipeline.run(img, 1, 1, search=match(pipeline.MIN_CATALOG_SIMILARITY + 0.01), write_draft=False)
     assert r.caption == "a lamp on a stand"
+    assert asked == ["lamp", "lamp"]  # eBay gets the item's words, not the scene around it
     assert [c["id"] for c in r.suggestions] == [pipeline.ebay_id("CHAIR"), "1", "2"]  # duplicates dropped, 3 at most
     assert len(r.vector) == 768
 

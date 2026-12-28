@@ -30,7 +30,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from listright.ebay import API, MARKETPLACE, app_token  # noqa: E402
 from listright.ebay import get as _get  # noqa: E402
+from listright.api import decode  # noqa: E402  (the app's decoder: turns phone photos upright)
 from listright.cutout import cut_out  # noqa: E402
+from listright.describe import item_words  # noqa: E402
 from listright.embed import embed_texts  # noqa: E402
 from listright.pick_details import image_vector  # noqa: E402
 
@@ -70,7 +72,7 @@ def main() -> None:
     model = Florence2ForConditionalGeneration.from_pretrained(FLORENCE).eval()
     processor = AutoProcessor.from_pretrained(FLORENCE)
 
-    hits = {"A": [0, 0], "B": [0, 0], "C": [0, 0]}
+    hits = {k: [0, 0] for k in ("A", "B", "C", "D", "E", "B+C", "D+E")}
 
     def suggest(text: str) -> list[str]:
         sugg = _get(f"{API}/commerce/taxonomy/v1/category_tree/{tree}/get_category_suggestions?"
@@ -78,7 +80,7 @@ def main() -> None:
         return [s["category"]["categoryName"] for s in sugg[:3]]
     rows = list(csv.DictReader(open(ROOT / "data/my_photos/category_labels.csv", encoding="utf-8")))
     for r in rows:
-        img = cv2.imread(str(ROOT / "data/my_photos" / r["file"]))
+        img = decode((ROOT / "data/my_photos" / r["file"]).read_bytes())
         h, w = img.shape[:2]
         white, _ = cut_out(img, int(float(r["fx"]) * w), int(float(r["fy"]) * h))
         pil = Image.fromarray(cv2.cvtColor(white, cv2.COLOR_BGR2RGB))
@@ -95,17 +97,25 @@ def main() -> None:
         whole = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
         cap_c = caption(model, processor, whole)
         c = suggest(cap_c)
+        d, e = suggest(item_words(cap)), suggest(item_words(cap_c))
+
+        def both(x, y):  # what the app shows: whole-photo answer first, then the cut-out's, top 3 distinct
+            return list(dict.fromkeys(y + x))[:3]
 
         right = re.compile(r["right_if_name_matches"], re.I)
-        for key, top in (("A", a), ("B", b), ("C", c)):
+        for key, top in (("A", a), ("B", b), ("C", c), ("D", d), ("E", e), ("B+C", both(b, c)), ("D+E", both(d, e))):
             hits[key][0] += bool(top) and bool(right.search(top[0]))
             hits[key][1] += any(right.search(n) for n in top)
-        print(f"\n{r['item']}  ({Path(r['file']).name})\n  A {ta:4.1f}s  {a}\n  B {tb:4.1f}s  \"{cap}\" -> {b}\n  C        \"{cap_c}\" -> {c}",
-              flush=True)
+        print(f"\n{r['item']}  ({Path(r['file']).name})\n  A {ta:4.1f}s  {a}\n  B {tb:4.1f}s  \"{cap}\" -> {b}\n  C        \"{cap_c}\" -> {c}"
+              f"\n  D        \"{item_words(cap)}\" -> {d}\n  E        \"{item_words(cap_c)}\" -> {e}", flush=True)
 
     n = len(rows)
     for key, name in (("A", "SigLIP vs category names"), ("B", "Florence-2 caption of the cut-out -> eBay"),
-                      ("C", "Florence-2 caption of the whole photo -> eBay")):
+                      ("C", "Florence-2 caption of the whole photo -> eBay"),
+                      ("D", "cut-out caption, item words only -> eBay"),
+                      ("E", "whole-photo caption, item words only -> eBay"),
+                      ("B+C", "both full captions (the app before 28 Dec)"),
+                      ("D+E", "both, item words only")):
         print(f"{name}: top-1 {hits[key][0]}/{n}, top-3 {hits[key][1]}/{n}")
 
 

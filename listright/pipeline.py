@@ -16,7 +16,7 @@ from PIL import Image
 
 from listright import allowed_values, ebay
 from listright.cutout import cut_out_options
-from listright.describe import caption
+from listright.describe import caption, item_words
 from listright.photo_checks import Problem, check_photo
 from listright.pick_details import MAX_VALUES, Pick, image_vector, pick_aspect, pick_category
 from listright.retrieve import Match, load_catalog, similar
@@ -135,7 +135,7 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
         category = Pick(None, category.score, category.margin, category.runner_up)
     with timed(t, "suggest"):
         found = ([ebay.categories()[ebay_id(category.value)]] if category.value else []) \
-            + list(ebay.suggest(seen)) + list(ebay.suggest(seen_cut))
+            + list(ebay.suggest(item_words(seen))) + list(ebay.suggest(item_words(seen_cut)))
     seen_info = {"caption": seen, "suggestions": list({c["id"]: c for c in found}.values())[:3],
                  "vector": [round(float(v), 5) for v in vec], "outline": outline, "outlines": outlines}
     if category.value is None:  # not one of our 10 for sure: similar items from any category

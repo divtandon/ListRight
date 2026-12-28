@@ -352,3 +352,22 @@ spilled photos. Each option gets the same second (box) pass as the default, so i
 what picking it cuts out (SAM on a 12 MP photo: about 1.5 s with the options). The default pick is
 unchanged, so the pasted-photo numbers above still hold. Not fixed: the 3 thin or see-through items;
 "tap the background to remove it" (negative taps) is the next step for those.
+
+## Ask eBay with the item's words, not the whole caption (28 Dec)
+
+eBay's category suggestions are a keyword search. "A bathroom scale sitting on a tiled floor next to a
+shower." gave Art Prints, Shower Curtains, Art Photographs: the scene words won. "bathroom scale" gave
+Scales and Bathroom Scales. `describe.item_words` keeps the caption up to where it starts describing the
+scene ("sitting", "on", "with", "next to"…). Same 28 photos, one run (the script now turns photos
+upright as the app does, so the full-caption numbers differ by one from the table above):
+
+| Sent to eBay | Right first | Right in top 3 |
+|---|---|---|
+| Whole-photo caption, full sentence (before) | 10 / 28 | 14 / 28 |
+| Both captions, full sentences (the app before) | 10 / 28 | 14 / 28 |
+| **Both captions, item words only (the app now)** | **17 / 28** | **17 / 28** |
+
+5 photos gained (saucer chair, bar stools, laptop, bike, bathroom scale) and 2 lost: the caption's
+subject was something else in the photo ("a robot … in front of a tv" became "robot"; "small laundry
+room with a washer…" became "small laundry room"). Mixing in one full-sentence answer scored 18, but
+that rule was tuned on these same 28 photos, so it was not taken.
