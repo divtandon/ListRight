@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import insert, select, text
 from starlette.concurrency import run_in_threadpool
 
-from listright import auth, jobs, pipeline, storage
+from listright import auth, ebay, jobs, pipeline, storage
 from listright.db import SavedListing, engine
 from listright.retrieve import by_ids, rows_db, similar_db
 
@@ -206,9 +206,39 @@ Short = Annotated[str, Field(max_length=40)]   # an aspect name or product id
 Value = Annotated[str, Field(max_length=100)]  # an eBay value
 
 
+CategoryId = Annotated[str, Field(pattern=r"^\d{1,9}$")]  # an eBay leaf category id
+
+
+@app.get("/categories")
+def find_categories(q: str = Query(min_length=1, max_length=100), user: int = Depends(auth.user_or_guest)):
+    """eBay's categories for a few words ("x-wing lamp"), best first: the page asks as the seller types."""
+    # shortcut: guests may call this too (the sample needs it); answers are cached, eBay allows 5,000 calls a day
+    return list(ebay.suggest(q))
+
+
+class DetailsRequest(BaseModel):
+    category_id: CategoryId
+    vector: list[float] = Field(min_length=768, max_length=768)  # the cut-out's vector, as /analyze returned it
+
+
+@app.post("/details")
+def details(req: DetailsRequest, user: int = Depends(auth.user_or_guest)):
+    """The details eBay accepts for the chosen category, with ListRight's picks from the photo."""
+    if req.category_id not in ebay.categories():
+        raise HTTPException(422, "not an eBay leaf category")
+    vec = np.asarray(req.vector, np.float32)
+    norm = float(np.linalg.norm(vec))
+    if not np.isfinite(vec).all() or norm == 0:
+        raise HTTPException(422, "vector must be finite and not all zeros")
+    try:
+        return plain(pipeline.details_for(req.category_id, vec / norm))
+    except ebay.Unavailable:
+        raise HTTPException(503, "eBay's details for this category can't be fetched right now; try again soon")
+
+
 class WriteRequest(BaseModel):
-    category: str = Field(max_length=40)
-    details: dict[Short, Value] = Field(default_factory=dict, max_length=10)  # aspect -> value the seller confirmed
+    category_id: CategoryId
+    details: dict[Short, Value] = Field(default_factory=dict, max_length=20)  # aspect -> value the seller confirmed
     match_ids: list[Short] = Field(default_factory=list, max_length=5)        # similar products /analyze returned
 
 
@@ -226,10 +256,12 @@ def write_listing(req: WriteRequest) -> dict:
     start = time.perf_counter()
     try:
         rows = catalog_rows()
-        draft = pipeline.write_title(req.category, req.details, by_ids(req.match_ids, rows=rows), rows=rows)
+        draft = pipeline.write_for(req.category_id, req.details, by_ids(req.match_ids, rows=rows), rows=rows)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    log.info("wrote", extra={"fields": {"category": req.category, "confirmed": len(req.details),
+    except ebay.Unavailable:
+        raise HTTPException(503, "eBay's details for this category can't be fetched right now; try again soon")
+    log.info("wrote", extra={"fields": {"category": req.category_id, "confirmed": len(req.details),
                                         "fallback": draft.used_fallback, "rejected": len(draft.rejected),
                                         "ms": round(1000 * (time.perf_counter() - start))}})
     return plain(draft)
@@ -296,11 +328,11 @@ def plain(obj):
 
 
 class SaveRequest(BaseModel):
-    category: str = Field(max_length=40)
+    category: str = Field(max_length=100)  # the eBay category's name
     title: str = Field(max_length=200)
     description: str = Field(max_length=5000)
-    predicted: dict[Short, Value | None] = Field(default_factory=dict, max_length=10)  # what ListRight filled in
-    final: dict[Short, Value] = Field(default_factory=dict, max_length=10)              # what the seller kept
+    predicted: dict[Short, Value | None] = Field(default_factory=dict, max_length=20)  # what ListRight filled in
+    final: dict[Short, Value] = Field(default_factory=dict, max_length=20)              # what the seller kept
     photo_jpeg: str | None = Field(default=None, max_length=12_000_000)  # the cut-out, base64, as /analyze sent it
 
 

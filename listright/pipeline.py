@@ -8,7 +8,7 @@ import sys
 import time
 from collections import Counter
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -53,10 +53,10 @@ def values_file() -> str:
 
 # eBay's Brand list (4,563 names) includes plain words like "Durable" and "Tilt"; MPN/Model are free text.
 # Copied brands come from the catalog examples, and catalog brands are still in the vocabulary.
-NOT_FACT_LISTS = {"Brand", "MPN", "Model"}
+NOT_FACT_LISTS = ebay.NOT_FACT_LISTS
 
 
-def fact_vocabulary(table: dict, category: str, rows: list[dict] | None = None) -> set[str]:
+def fact_vocabulary(aspects: dict, rows: list[dict] | None = None) -> set[str]:
     """Every word or phrase that states a fact about this item: the category's eBay values
     (except brand lists), plus every brand, color, material and style in the 6,363-product
     catalog. The writer may only use one of these if the seller confirmed it.
@@ -64,7 +64,6 @@ def fact_vocabulary(table: dict, category: str, rows: list[dict] | None = None) 
     Only this category's values: "Design" is a wall-art Subject, not a fact about a chair.
     Values under 3 letters are skipped ("A" is an Energy Star class).
     """
-    aspects = table[category]["aspects"]
     vocab = {v for name, a in aspects.items() if name not in NOT_FACT_LISTS for v in a["values"]}
     for r in rows if rows is not None else load_catalog()[0]:
         for f in ("brand", "color", "material", "style"):
@@ -183,7 +182,57 @@ def write_title(category: str, details: dict[str, str], matches: list[Match],
         if value not in allowed.get(aspect, []):
             raise ValueError(f"{value!r} is not one of eBay's {aspect} values for {category}")
     confirmed = {"Category": category.replace("_", " ").title()} | details
-    return write(confirmed, matches, fact_vocabulary(allowed_values.load(market), category, rows))
+    return write(confirmed, matches, fact_vocabulary(allowed_values.load(market)[category]["aspects"], rows))
+
+
+def write_for(category_id: str, details: dict[str, str], matches: list[Match],
+              rows: list[dict] | None = None) -> Draft:
+    """write_title for any eBay leaf category. Every detail must be one eBay accepts for the category,
+    and a value from eBay's list where it has one (Brand, MPN and Model are typed).
+    Catalog examples only for our 10 categories: a furniture title is no wording example for sneakers.
+    Raises ValueError (bad input) or ebay.Unavailable (eBay can't be asked for the category's details).
+    """
+    leaf = ebay.categories().get(category_id)
+    if leaf is None:
+        raise ValueError(f"{category_id!r} is not an eBay leaf category")
+    aspects = ebay.aspects(category_id)
+    for aspect, value in details.items():
+        if aspect not in aspects:
+            raise ValueError(f"{aspect!r} is not one of eBay's details for {leaf['name']}")
+        values = aspects[aspect]["values"]
+        if aspect not in NOT_FACT_LISTS and values and value not in values:
+            raise ValueError(f"{value!r} is not one of eBay's {aspect} values for {leaf['name']}")
+    ours = ebay.ours().get(category_id)
+    confirmed = {"Category": ours.replace("_", " ").title() if ours else leaf["name"]} | details
+    examples = [m for m in matches if m.product_type == ours] if ours else []
+    return write(confirmed, examples, fact_vocabulary(aspects, rows))
+
+
+SHOWN = ["Type", "Color", "Material", "Style"]  # shown for every category that has them, after the required ones
+
+
+def details_for(category_id: str, vec: np.ndarray) -> dict:
+    """What the page asks about for one eBay category: eBay's required details, then Type, Color,
+    Material and Style. Each row has eBay's values (empty = typed, like Brand) and, where ListRight
+    looked, its pick. "Sure" only where it was measured: Color in our 10 categories. Elsewhere Color
+    is at most "likely" (a Check stamp); other required details get a short list, no pre-filled answer.
+    Raises ebay.Unavailable when the category's details can't be fetched.
+    """
+    aspects = ebay.aspects(category_id)
+    ours = ebay.ours().get(category_id)
+    names = list(dict.fromkeys([a for a, v in aspects.items() if v["required"]] + [a for a in SHOWN if a in aspects]))
+    rows = []
+    for name in names:
+        values = [] if name in NOT_FACT_LISTS else aspects[name]["values"]
+        pick = None
+        if values and (name in PREDICTED or aspects[name]["required"]):
+            pick = pick_aspect(vec, ours or "item", name, values)
+            if name not in PREDICTED:  # zero-shot Style was right 16% of the time: offer, don't pre-fill
+                pick = replace(pick, value=None, likely=None)
+            elif name == "Color" and not ours and pick.value:  # calibrated on home items only
+                pick = replace(pick, value=None, likely=pick.value)
+        rows.append({"name": name, "required": aspects[name]["required"], "values": values, "pick": pick})
+    return {"category": ebay.categories()[category_id], "rows": rows, "more": [a for a in aspects if a not in names]}
 
 
 def main() -> None:

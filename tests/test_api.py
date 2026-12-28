@@ -159,7 +159,7 @@ def test_a_guest_can_only_use_the_sample_photo(monkeypatch):
     r = client.post("/analyze?x=339&y=274&sample=true", content=jpeg(40, 30))  # a body is ignored
     assert r.status_code == 200 and seen == [(768, 768, 3)]
     monkeypatch.setattr(api, "write_listing", lambda req: {"title": "t"})
-    assert client.post("/write", json={"category": "CHAIR"}).status_code == 200
+    assert client.post("/write", json={"category_id": "54235"}).status_code == 200
     assert client.post("/uploads?content_type=image/jpeg&size=10").status_code == 401
     assert client.get("/listings").status_code == 401
     assert client.post("/listings", json={}).status_code in (401, 422)
@@ -222,28 +222,61 @@ def test_saved_listing_keeps_a_small_photo(eng, monkeypatch):
 def test_write_returns_draft(monkeypatch):
     seen = {}
 
-    def fake_write_title(category, details, matches, rows=None):
-        seen.update(category=category, details=details)
+    def fake_write_for(category_id, details, matches, rows=None):
+        seen.update(category_id=category_id, details=details)
         return Draft("Black Chair", "A black chair.", False)
 
-    monkeypatch.setattr(api.pipeline, "write_title", fake_write_title)
-    r = client.post("/write", json={"category": "CHAIR", "details": {"Color": "Black"}, "match_ids": []})
+    monkeypatch.setattr(api.pipeline, "write_for", fake_write_for)
+    r = client.post("/write", json={"category_id": "54235", "details": {"Color": "Black"}, "match_ids": []})
     assert r.status_code == 200 and r.json()["title"] == "Black Chair"
-    assert seen == {"category": "CHAIR", "details": {"Color": "Black"}}
+    assert seen == {"category_id": "54235", "details": {"Color": "Black"}}
 
 
 def test_write_rejects_values_not_on_ebays_list(monkeypatch):
-    def refuse(category, details, matches, rows=None):
-        raise ValueError("'Charcoal' is not one of eBay's Color values for CHAIR")
+    def refuse(category_id, details, matches, rows=None):
+        raise ValueError("'Charcoal' is not one of eBay's Color values for Chairs")
 
-    monkeypatch.setattr(api.pipeline, "write_title", refuse)
-    r = client.post("/write", json={"category": "CHAIR", "details": {"Color": "Charcoal"}})
+    monkeypatch.setattr(api.pipeline, "write_for", refuse)
+    r = client.post("/write", json={"category_id": "54235", "details": {"Color": "Charcoal"}})
     assert r.status_code == 422 and "Charcoal" in r.json()["detail"]
 
 
-def test_write_limits_similar_products():
-    r = client.post("/write", json={"category": "CHAIR", "match_ids": [str(i) for i in range(6)]})
+def test_write_limits_similar_products_and_needs_a_category_id():
+    r = client.post("/write", json={"category_id": "54235", "match_ids": [str(i) for i in range(6)]})
     assert r.status_code == 422
+    assert client.post("/write", json={"category_id": "CHAIR"}).status_code == 422  # ids are digits
+
+
+def test_categories_come_from_ebay_for_anyone(monkeypatch):
+    client.app.dependency_overrides.clear()
+    monkeypatch.setattr(api.ebay, "suggest", lambda q: ({"id": "112581", "name": "Lamps", "path": "Home > Lamps"},))
+    r = client.get("/categories?q=x-wing lamp")
+    assert r.status_code == 200 and r.json()[0]["name"] == "Lamps"
+    assert client.get("/categories?q=" + "a" * 101).status_code == 422
+
+
+def test_details_check_the_category_and_the_vector(monkeypatch):
+    seen = {}
+
+    def fake_details(category_id, vec):
+        seen["norm"] = float((vec ** 2).sum()) ** 0.5
+        return {"category": {"id": category_id}, "rows": [], "more": []}
+
+    monkeypatch.setattr(api.pipeline, "details_for", fake_details)
+    r = client.post("/details", json={"category_id": "112581", "vector": [2.0] * 768})
+    assert r.status_code == 200 and abs(seen["norm"] - 1) < 1e-5  # unit length again, whatever the page sent
+    assert client.post("/details", json={"category_id": "1", "vector": [1.0] * 768}).status_code == 422  # not a leaf
+    assert client.post("/details", json={"category_id": "112581", "vector": [0.0] * 768}).status_code == 422
+    assert client.post("/details", json={"category_id": "112581", "vector": [1.0] * 10}).status_code == 422
+
+
+def test_details_say_when_ebay_cant_be_asked(monkeypatch):
+    def down(category_id, vec):
+        raise api.ebay.Unavailable("no keys")
+
+    monkeypatch.setattr(api.pipeline, "details_for", down)
+    r = client.post("/details", json={"category_id": "112581", "vector": [1.0] * 768})
+    assert r.status_code == 503 and "eBay" in r.json()["detail"]
 
 
 def test_serves_web_page_and_keeps_api_routes(tmp_path, monkeypatch):

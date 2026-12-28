@@ -72,7 +72,7 @@ class SavedListing(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    category: Mapped[str] = mapped_column(String(40))
+    category: Mapped[str] = mapped_column(String(100))  # the eBay category name
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
     predicted = mapped_column(JSONB, nullable=False)  # aspect -> what ListRight filled in (null = asked)

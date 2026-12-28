@@ -89,7 +89,7 @@ def test_api_queues_when_redis_is_configured(monkeypatch):
     worker.api.app.dependency_overrides[worker.api.auth.current_user] = lambda: 5
     try:
         client = TestClient(worker.api.app)
-        res = client.post("/write", json={"category": "CHAIR", "details": {"Color": "Black"}})
+        res = client.post("/write", json={"category_id": "54235", "details": {"Color": "Black"}})
         assert res.status_code == 202
         job_id = res.json()["job_id"]
         assert client.get(f"/jobs/{job_id}").json() == {"status": "queued"}
