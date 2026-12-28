@@ -51,6 +51,7 @@ OBJECT_WORDS = {
     "chair", "sofa", "couch", "loveseat", "rug", "carpet", "table", "desk", "lamp", "stool",
     "pillow", "jar", "vase", "planter", "pot", "ottoman", "bench", "cabinet",
     "shelf", "bed", "mirror", "print", "painting", "poster",
+    "furniture",  # an X-wing model in "Desk & Shelf Models" was called "a versatile piece of furniture" (28 Dec)
 }
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
 

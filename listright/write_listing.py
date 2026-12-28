@@ -124,15 +124,15 @@ def clip_title(title: str) -> str:
 
 
 def noun(confirmed: dict[str, str]) -> str:
-    """What the item is: the confirmed Type, else the category."""
-    return confirmed.get("Type") or confirmed.get("Category", "Item")
+    """What the item is: the seller's own words for it, else the confirmed Type, else the category."""
+    return confirmed.get("Item") or confirmed.get("Type") or confirmed.get("Category", "Item")
 
 
 def fallback(confirmed: dict[str, str]) -> tuple[str, str]:
     """Template title from confirmed facts only: always safe, a bit plain."""
     order = ["Brand", "Color", "Material", "Style"]
     parts = [confirmed[k] for k in order if confirmed.get(k)]
-    parts += [v for k, v in confirmed.items() if k not in order + ["Type", "Category"]]
+    parts += [v for k, v in confirmed.items() if k not in order + ["Item", "Type", "Category"]]
     parts.append(noun(confirmed))  # the noun goes last
     title = clip_title(" ".join(dict.fromkeys(parts)))  # dedupe, keep order
     return title, f"{title}. See photos for details."

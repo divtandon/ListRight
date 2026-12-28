@@ -107,3 +107,7 @@ def test_a_repeated_sentence_is_kept_once_and_size_claims_are_cut():
     d = write(CONFIRMED, EX, VOCAB, llm=fake(j(f"A black office chair. {s} {s} A black office chair.")))
     assert d.description == "A black office chair."
     assert {"compact", "lightweight", "small"} <= {r.term for r in d.rejected}
+
+
+def test_the_sellers_words_name_the_item_in_the_title():
+    assert fallback({"Item": "X-Wing Lamp", "Color": "Silver", "Type": "Desk Lamp"})[0] == "Silver X-Wing Lamp"

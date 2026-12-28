@@ -231,18 +231,19 @@ def test_saved_listing_keeps_a_small_photo(eng, monkeypatch):
 def test_write_returns_draft(monkeypatch):
     seen = {}
 
-    def fake_write_for(category_id, details, matches, rows=None):
-        seen.update(category_id=category_id, details=details)
+    def fake_write_for(category_id, details, matches, rows=None, item=""):
+        seen.update(category_id=category_id, details=details, item=item)
         return Draft("Black Chair", "A black chair.", False)
 
     monkeypatch.setattr(api.pipeline, "write_for", fake_write_for)
-    r = client.post("/write", json={"category_id": "54235", "details": {"Color": "Black"}, "match_ids": []})
+    r = client.post("/write", json={"category_id": "54235", "details": {"Color": "Black"}, "match_ids": [],
+                                    "item": "black desk chair"})
     assert r.status_code == 200 and r.json()["title"] == "Black Chair"
-    assert seen == {"category_id": "54235", "details": {"Color": "Black"}}
+    assert seen == {"category_id": "54235", "details": {"Color": "Black"}, "item": "black desk chair"}
 
 
 def test_write_rejects_values_not_on_ebays_list(monkeypatch):
-    def refuse(category_id, details, matches, rows=None):
+    def refuse(category_id, details, matches, rows=None, item=""):
         raise ValueError("'Charcoal' is not one of eBay's Color values for Chairs")
 
     monkeypatch.setattr(api.pipeline, "write_for", refuse)

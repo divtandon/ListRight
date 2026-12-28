@@ -188,10 +188,13 @@ def write_title(category: str, details: dict[str, str], matches: list[Match],
 
 
 def write_for(category_id: str, details: dict[str, str], matches: list[Match],
-              rows: list[dict] | None = None) -> Draft:
+              rows: list[dict] | None = None, item: str = "") -> Draft:
     """write_title for any eBay leaf category. Every detail must be one eBay accepts for the category,
     and a value from eBay's list where it has one (Brand, MPN and Model are typed).
     Catalog examples only for our 10 categories: a furniture title is no wording example for sneakers.
+    item: the seller's words for what it is ("x-wing lamp"). Outside our 10 categories they replace the
+    category name as the fact for what the item is: "Desk & Shelf Models" made the writer call an X-wing
+    model "furniture" (28 Dec). Our 10 keep the measured formula title.
     Raises ValueError (bad input) or ebay.Unavailable (eBay can't be asked for the category's details).
     """
     leaf = ebay.categories().get(category_id)
@@ -205,9 +208,20 @@ def write_for(category_id: str, details: dict[str, str], matches: list[Match],
         if aspect not in NOT_FACT_LISTS and values and value not in values:
             raise ValueError(f"{value!r} is not one of eBay's {aspect} values for {leaf['name']}")
     ours = ebay.ours().get(category_id)
-    confirmed = {"Category": ours.replace("_", " ").title() if ours else leaf["name"]} | details
+    if ours or not item.strip():
+        confirmed = {"Category": ours.replace("_", " ").title() if ours else leaf["name"]} | details
+    else:
+        confirmed = {"Item": title_words(item)} | details
     examples = [m for m in matches if m.product_type == ours] if ours else []
     return write(confirmed, examples, fact_vocabulary(aspects, rows))
+
+
+def title_words(text: str) -> str:
+    """ "x-wing lamp" -> "X-Wing Lamp"; small words stay lower case ("Model of a Fighter Jet"), "LED" stays."""
+    small = {"a", "an", "and", "the", "of", "for", "with", "in", "on", "or", "to"}
+    words = " ".join(text.split()).strip(" .").split(" ")
+    return " ".join(w.lower() if i and w.lower() in small else w if w.isupper() else w.title()
+                    for i, w in enumerate(words))
 
 
 SHOWN = ["Type", "Color", "Material", "Style"]  # shown for every category that has them, after the required ones

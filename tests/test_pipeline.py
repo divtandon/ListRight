@@ -136,6 +136,11 @@ def test_write_for_any_category_checks_every_detail_against_ebay(monkeypatch):
     assert examples == []                                                               # no furniture wording for a fan
     confirmed, examples = pipeline.write_for(LAMPS, {}, [lamp])
     assert confirmed == {"Category": "Lamp"} and examples == [lamp]
+    # The seller's words say what it is outside our 10; our 10 keep the measured formula.
+    confirmed, _ = pipeline.write_for(FAN, {"Color": "Gray"}, [], item="  hunter ceiling fan ")
+    assert confirmed == {"Item": "Hunter Ceiling Fan", "Color": "Gray"}
+    confirmed, _ = pipeline.write_for(LAMPS, {}, [lamp], item="x-wing lamp")
+    assert confirmed == {"Category": "Lamp"}
 
     for bad in ({"Color": "Charcoal"}, {"Finish": "Matte"}):
         with pytest.raises(ValueError):

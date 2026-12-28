@@ -212,11 +212,11 @@ export const getDetails = (categoryId: string, vector: number[]) =>
     body: JSON.stringify({ category_id: categoryId, vector }),
   })
 
-export const writeListing = (categoryId: string, details: Record<string, string>, matchIds: string[]) =>
+export const writeListing = (categoryId: string, details: Record<string, string>, matchIds: string[], item = '') =>
   request('/write', Draft, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ category_id: categoryId, details, match_ids: matchIds }),
+    body: JSON.stringify({ category_id: categoryId, details, match_ids: matchIds, item: item.trim().slice(0, 100) }),
   })
 
 const Saved = z.object({

@@ -270,6 +270,7 @@ class WriteRequest(BaseModel):
     category_id: CategoryId
     details: dict[Short, Value] = Field(default_factory=dict, max_length=20)  # aspect -> value the seller confirmed
     match_ids: list[Short] = Field(default_factory=list, max_length=5)        # similar products /analyze returned
+    item: Value = ""  # the seller's words for what it is ("x-wing lamp"), from the "What is it?" box
 
 
 @app.post("/write")
@@ -290,7 +291,8 @@ def write_listing(req: WriteRequest) -> dict:
     start = time.perf_counter()
     try:
         rows = catalog_rows()
-        draft = pipeline.write_for(req.category_id, req.details, by_ids(req.match_ids, rows=rows), rows=rows)
+        draft = pipeline.write_for(req.category_id, req.details, by_ids(req.match_ids, rows=rows), rows=rows,
+                                   item=req.item)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except ebay.Unavailable:

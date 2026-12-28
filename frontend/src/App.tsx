@@ -135,7 +135,8 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
   }
 
   const write = useMutation({
-    mutationFn: () => writeListing(category!.id, confirmed(), (result?.matches ?? []).map((m) => m.item_id)),
+    // `what`: the seller's words for the item; outside our 10 categories they name it in the title
+    mutationFn: () => writeListing(category!.id, confirmed(), (result?.matches ?? []).map((m) => m.item_id), what),
     onError,
   })
   // predicted vs final is the user-study record: what ListRight filled in next to what the seller kept.

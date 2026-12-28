@@ -371,3 +371,16 @@ upright as the app does, so the full-caption numbers differ by one from the tabl
 subject was something else in the photo ("a robot … in front of a tv" became "robot"; "small laundry
 room with a washer…" became "small laundry room"). Mixing in one full-sentence answer scored 18, but
 that rule was tuned on these same 28 photos, so it was not taken.
+
+## Writer outside our 10 categories: the seller's words name the item (28 Dec)
+
+Live, an X-wing lamp listed in eBay's "Desk & Shelf Models" got the title "Desk & Shelf Models" and
+the description "It is a versatile piece of furniture…". The only confirmed fact was the category name;
+the model read "Desk & Shelf" as furniture, and the fact check took "desk" and "shelf" from the same
+name as what the item is. Now the "What is it?" words (the seller's own) replace the category name
+for categories outside our 10, they are the title's noun, and "furniture" is an object word.
+Same X-wing, real model: no seller words → "furniture" cut, template description; "model of a fighter
+jet" → title "Model of a Fighter Jet", "This is a model of a fighter jet. The item is a miniature
+replica of a real fighter jet."; "x-wing lamp" → title "X-Wing Lamp", template description ("classic"
+was cut twice). Our 10 keep the formula title; the 20-item writer eval is unchanged: 13/20 descriptions
+kept, 0/20 extra title words, 0/20 repeats (4.6 s/item).

@@ -169,6 +169,7 @@ describe('App', () => {
     expect(JSON.parse(String(writeCall[1]?.body))).toEqual({
       category_id: '54235', details: { Brand: 'Unbranded', Type: 'Office Chair', Color: 'Black' },
       match_ids: ['B1', 'B2', 'B3', 'B4'],
+      item: listing.caption, // the "What is it?" words, untouched here
     })
     const detailsCall = vi.mocked(fetch).mock.calls.find(([u]) => String(u).endsWith('/details'))!
     expect(JSON.parse(String(detailsCall[1]?.body))).toEqual({ category_id: '54235', vector: [0.1, 0.2] })

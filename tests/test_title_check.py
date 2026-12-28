@@ -84,3 +84,10 @@ def test_use_claims_are_caught_unless_confirmed():
     desc = "Perfect for your home office or gaming setup."
     assert [p.term for p in check("Office Chair - Black", desc, {"Type": "Office Chair", "Color": "Black"}, set())] == ["gaming"]
     assert check("Gaming Chair", "", {"Category": "Gaming Chair"}, set()) == []
+
+
+def test_the_xwing_is_not_furniture():
+    # 28 Dec, live: an X-wing lamp listed in "Desk & Shelf Models" was described as furniture.
+    xwing = {"Item": "X-Wing Lamp", "Color": "Silver"}
+    assert terms(check("", "It is a versatile piece of furniture for work and storage.", xwing, VOCAB)) == ["furniture"]
+    assert check("", "A silver lamp shaped like a starfighter.", xwing, VOCAB) == []
