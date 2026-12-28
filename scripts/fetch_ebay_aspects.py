@@ -12,20 +12,19 @@ Usage:  python scripts/fetch_ebay_aspects.py            # suggest + fetch
 """
 
 import argparse
-import base64
 import json
 import os
 import sys
 import urllib.parse
-import urllib.request
 from datetime import date
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-API = "https://api.ebay.com"
-SCOPE = "https://api.ebay.com/oauth/api_scope"
-MARKETPLACE = "EBAY_US"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from listright.ebay import API, MARKETPLACE, app_token, simplify  # noqa: E402
+from listright.ebay import get as _get  # noqa: E402
+
 OUT = Path(__file__).resolve().parents[1] / "allowed_values" / "ebay_us.json"
 
 # Our ABO category -> search words for getCategorySuggestions.
@@ -38,37 +37,6 @@ SEARCH = {
 PINNED: dict[str, str] = {
     "PLANTER": "260926",  # Planters & Vases (decor) over the top suggestion, garden "Baskets, Pots, Window Boxes"
 }
-
-
-def _get(url: str, token: str) -> dict:
-    req = urllib.request.Request(url, headers={
-        "Authorization": f"Bearer {token}", "Accept-Encoding": "identity"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
-
-
-def app_token(client_id: str, secret: str) -> str:
-    """Client-credentials grant -> 2-hour application token. Never printed."""
-    creds = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
-    body = urllib.parse.urlencode({"grant_type": "client_credentials", "scope": SCOPE}).encode()
-    req = urllib.request.Request(f"{API}/identity/v1/oauth2/token", data=body, headers={
-        "Content-Type": "application/x-www-form-urlencoded", "Authorization": f"Basic {creds}"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)["access_token"]
-
-
-def simplify(aspects: list[dict]) -> dict:
-    """Keep what pick_details needs: required?, selection-only?, allowed values."""
-    out = {}
-    for a in aspects:
-        c = a.get("aspectConstraint", {})
-        out[a["localizedAspectName"]] = {
-            "required": c.get("aspectRequired", False),
-            "mode": c.get("aspectMode"),  # SELECTION_ONLY or FREE_TEXT
-            "multi": c.get("itemToAspectCardinality") == "MULTI",
-            "values": [v["localizedValue"] for v in a.get("aspectValues", [])],
-        }
-    return out
 
 
 def main() -> None:

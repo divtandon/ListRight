@@ -1,7 +1,7 @@
 import json
 
 from listright.allowed_values import values
-from scripts.fetch_ebay_aspects import simplify
+from listright.ebay import simplify
 
 
 def test_simplify_keeps_values_and_constraints():
