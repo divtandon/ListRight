@@ -27,6 +27,9 @@ HOLE_FRACTION = 0.02
 MARGIN = 0.05
 # Edge smoothing blur as a fraction of the shorter side: ~one SAM grid cell (1/256).
 SMOOTH_FRACTION = 0.004
+# Two of SAM's candidates overlapping this much (IoU) look the same to a seller: show one.
+SAME_OUTLINE = 0.9
+PREVIEW_WIDTH = 160
 
 
 @cache
@@ -37,7 +40,17 @@ def _sam():
 
 
 def segment(image: np.ndarray, x: int, y: int, box_pass: bool = True) -> np.ndarray:
-    """One positive tap at (x, y) in original pixels -> the whole item's mask, HxW bool.
+    """One positive tap at (x, y) in original pixels -> the whole item's mask, HxW bool."""
+    return segment_options(image, x, y, box_pass)[0]
+
+
+def segment_options(image: np.ndarray, x: int, y: int, box_pass: bool = True,
+                    choice: int | None = None) -> tuple[np.ndarray, list[tuple[int, np.ndarray]], int]:
+    """Tap -> (mask, outline options, index used). The options are SAM's other answers for the same tap.
+
+    From one tap SAM can't tell "the whole chair" from "the chair and the wall" (28 Dec: its own
+    scores and stability rate both the same), so pick_mask guesses and the seller can pick another
+    option (choice = its index) when the guess spilled onto the wall or floor.
 
     Two passes over one image encoding (the slow part, so it runs once):
     1. the tap alone -> 3 candidates -> pick_mask takes the whole item;
@@ -56,17 +69,46 @@ def segment(image: np.ndarray, x: int, y: int, box_pass: bool = True) -> np.ndar
         emb = model.get_image_embeddings(inputs["pixel_values"])
         out = model(image_embeddings=emb, input_points=inputs["input_points"], input_labels=inputs["input_labels"])
         masks = processor.post_process_masks(out.pred_masks, sizes)[0][0].numpy().astype(bool)
-        first = pick_mask(masks, out.iou_scores[0, 0].numpy())
+        used = pick_index(masks, out.iou_scores[0, 0].numpy()) if choice is None else choice
         if not box_pass:
-            return first
+            return masks[used], distinct_options(masks), used
 
-        bx, by, bw, bh = cv2.boundingRect(first.astype(np.uint8))
-        boxed = processor(**tap, input_boxes=[[[bx, by, bx + bw, by + bh]]], original_sizes=sizes, return_tensors="pt")
-        out = model(image_embeddings=emb, input_points=boxed["input_points"], input_labels=boxed["input_labels"],
-                    input_boxes=boxed["input_boxes"], multimask_output=False)
-    # Keep SAM's raw scores (not yes/no) so the edge can be smoothed before cutting.
-    logits = processor.post_process_masks(out.pred_masks, sizes, binarize=False)[0][0, 0].numpy()
-    return smooth_edge(logits)
+        def box_pass_for(first: np.ndarray) -> np.ndarray:
+            if not first.any():
+                return first
+            bx, by, bw, bh = cv2.boundingRect(first.astype(np.uint8))
+            boxed = processor(**tap, input_boxes=[[[bx, by, bx + bw, by + bh]]], original_sizes=sizes,
+                              return_tensors="pt")
+            o = model(image_embeddings=emb, input_points=boxed["input_points"], input_labels=boxed["input_labels"],
+                      input_boxes=boxed["input_boxes"], multimask_output=False)
+            # Keep SAM's raw scores (not yes/no) so the edge can be smoothed before cutting.
+            return smooth_edge(processor.post_process_masks(o.pred_masks, sizes, binarize=False)[0][0, 0].numpy())
+
+        # Every option gets the same second pass, so its preview is exactly what picking it cuts out.
+        finals = np.stack([box_pass_for(m) for m in masks])
+    return finals[used], distinct_options(finals), used
+
+
+def distinct_options(masks: np.ndarray) -> list[tuple[int, np.ndarray]]:
+    """SAM's candidates worth showing: not the whole scene, not empty, not a near-copy of a bigger one."""
+    kept: list[tuple[int, np.ndarray]] = []
+    for i in sorted(range(len(masks)), key=lambda i: -masks[i].sum()):
+        m = masks[i]
+        if not m.any() or m.mean() > MAX_COVER:
+            continue
+        if all((m & k).sum() / (m | k).sum() < SAME_OUTLINE for _, k in kept):
+            kept.append((i, m))
+    return kept
+
+
+def preview(image: np.ndarray, mask: np.ndarray, width: int = PREVIEW_WIDTH) -> np.ndarray:
+    """A small on-white picture of one outline option: cropped to it, then shrunk (sharp and cheap)."""
+    x, y, w, h = cv2.boundingRect(mask.astype(np.uint8))
+    pad = int(max(w, h) * MARGIN)
+    y0, y1, x0, x1 = max(0, y - pad), min(mask.shape[0], y + h + pad), max(0, x - pad), min(mask.shape[1], x + w + pad)
+    size = (width, max(1, round((y1 - y0) * width / (x1 - x0))))
+    small = cv2.resize(mask[y0:y1, x0:x1].astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+    return on_white(cv2.resize(image[y0:y1, x0:x1], size, interpolation=cv2.INTER_AREA), small)
 
 
 def smooth_edge(logits: np.ndarray) -> np.ndarray:
@@ -81,6 +123,10 @@ def smooth_edge(logits: np.ndarray) -> np.ndarray:
 
 
 def pick_mask(masks: np.ndarray, scores: np.ndarray) -> np.ndarray:
+    return masks[pick_index(masks, scores)]
+
+
+def pick_index(masks: np.ndarray, scores: np.ndarray) -> int:
     """Pick the largest mask that isn't the whole scene.
 
     SAM's scores rank how clean a mask is, not whether it is the whole object:
@@ -90,7 +136,7 @@ def pick_mask(masks: np.ndarray, scores: np.ndarray) -> np.ndarray:
     """
     covers = masks.reshape(len(masks), -1).mean(axis=1)
     candidates = [i for i in range(len(masks)) if covers[i] <= MAX_COVER] or [int(scores.argmax())]
-    return masks[max(candidates, key=lambda i: covers[i])]
+    return max(candidates, key=lambda i: covers[i])
 
 
 def clean_mask(mask: np.ndarray) -> np.ndarray:
@@ -137,5 +183,11 @@ def on_white(image: np.ndarray, mask: np.ndarray) -> np.ndarray:
 
 def cut_out(image: np.ndarray, x: int, y: int) -> tuple[np.ndarray, np.ndarray]:
     """Photo + tap -> (item on white, cleaned full-size mask for photo checks)."""
-    mask = clean_mask(segment(image, x, y))
-    return on_white(image, mask), mask
+    return cut_out_options(image, x, y)[:2]
+
+
+def cut_out_options(image: np.ndarray, x: int, y: int, choice: int | None = None):
+    """Like cut_out, plus the outline options as (index, small preview) and the index used."""
+    raw, options, used = segment_options(image, x, y, choice=choice)
+    mask = clean_mask(raw)
+    return on_white(image, mask), mask, [(i, preview(image, m)) for i, m in options], used

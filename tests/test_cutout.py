@@ -3,7 +3,7 @@ by hand on real photos; it needs a 150 MB model that CI doesn't download)."""
 
 import numpy as np
 
-from listright.cutout import clean_mask, on_white, pick_mask, smooth_edge
+from listright.cutout import clean_mask, distinct_options, on_white, pick_mask, preview, smooth_edge
 
 
 def square(size=200, lo=50, hi=150):
@@ -25,6 +25,21 @@ def test_pick_mask_skips_whole_scene_mask():
     scene, item = np.ones((100, 100), bool), square(100, 30, 70)
     picked = pick_mask(np.stack([scene, item]), np.array([0.9, 0.5]))
     assert picked.sum() == item.sum()
+
+
+def test_outline_options_skip_the_scene_empty_masks_and_near_copies():
+    item, wall = square(100, 30, 70), np.zeros((100, 100), bool)
+    wall[:60] = True                         # the tap's item spilled onto the wall
+    copy = item.copy(); copy[30, 30] = False  # SAM's near-identical twin of the item
+    masks = np.stack([np.ones((100, 100), bool), item, copy, wall, np.zeros((100, 100), bool)])
+    assert [i for i, _ in distinct_options(masks)] == [3, 1]   # biggest first, as pick_mask defaults
+
+
+def test_preview_is_small_and_on_white():
+    image, mask = np.zeros((400, 800, 3), np.uint8), np.zeros((400, 800), bool)
+    mask[100:300, 200:600] = True
+    small = preview(image, mask)
+    assert small.shape[1] <= 160 and small[0, 0].tolist() == [255, 255, 255]  # margin is white
 
 
 def test_clean_mask_fills_hole():
