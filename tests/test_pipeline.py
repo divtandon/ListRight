@@ -62,5 +62,27 @@ def test_run_times_every_step(monkeypatch):
     monkeypatch.setattr(pipeline, "pick_category", lambda vec: Pick(None, 0.0, 0.0, None))
     timings = {}
     pipeline.run(img, 1, 1, search=lambda vec, k, category: [], write_draft=False, timings=timings)
-    assert set(timings) == {"cutout", "checks", "embed", "pick_category", "search"}  # not sure: no details
+    assert set(timings) == {"cutout", "checks", "embed", "scope", "pick_category", "search"}  # not sure: no details
     assert all(isinstance(v, int) and v >= 0 for v in timings.values())
+
+
+def test_a_photo_far_from_every_catalog_item_is_flagged_and_not_guessed(monkeypatch):
+    import numpy as np
+    from listright.pick_details import Pick
+    from listright.retrieve import Match
+    img = np.zeros((40, 40, 3), np.uint8)
+    monkeypatch.setattr(pipeline, "cut_out", lambda image, x, y: (img, np.ones((40, 40), bool)))
+    monkeypatch.setattr(pipeline, "check_photo", lambda image, mask: [])
+    monkeypatch.setattr(pipeline, "image_vector", lambda pil: np.zeros(768))
+    monkeypatch.setattr(pipeline, "pick_category", lambda vec: Pick("CHAIR", 0.9, 0.5, "SOFA"))
+    monkeypatch.setattr(pipeline, "pick_aspect", lambda vec, cat, aspect, values: Pick(None, 0.0, 0.0, None))
+
+    def search(sim):
+        return lambda vec, k, category: [Match(*[""] * 9, similarity=sim)]
+
+    far = pipeline.run(img, 1, 1, search=search(pipeline.MIN_CATALOG_SIMILARITY - 0.01), write_draft=False)
+    assert [p.code for p in far.problems] == ["not_home_item"]
+    assert far.category.value is None and far.category.guess is None and far.details == {}
+
+    near = pipeline.run(img, 1, 1, search=search(pipeline.MIN_CATALOG_SIMILARITY + 0.01), write_draft=False)
+    assert near.problems == [] and near.category.value == "CHAIR"
