@@ -111,14 +111,13 @@ def prompts(aspect: str, values: list[str], thing: str) -> list[str]:
     return [template.format(value=v.lower(), thing=thing) for v in values]
 
 
+MAX_VALUES = 300  # longer value lists are offered without a guess (pipeline.details_for)
+
+
+@lru_cache(maxsize=64)  # at most MAX_VALUES x 768 floats (~1 MB) each
 def text_vectors(texts: tuple[str, ...]) -> np.ndarray:
-    """embed_texts, remembered for lists up to 300 values (~1 MB each, 64 kept): a category's
-    value prompts are the same for every photo."""
-    return _remembered(texts) if len(texts) <= 300 else embed_texts(list(texts))
-
-
-@lru_cache(maxsize=64)
-def _remembered(texts: tuple[str, ...]) -> np.ndarray:
+    """embed_texts, remembered: a category's value prompts are the same for every photo."""
+    assert len(texts) <= MAX_VALUES, "callers skip guessing for longer lists"
     return embed_texts(list(texts))
 
 

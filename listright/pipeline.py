@@ -18,7 +18,7 @@ from listright import allowed_values, ebay
 from listright.cutout import cut_out
 from listright.describe import caption
 from listright.photo_checks import Problem, check_photo
-from listright.pick_details import Pick, image_vector, pick_aspect, pick_category
+from listright.pick_details import MAX_VALUES, Pick, image_vector, pick_aspect, pick_category
 from listright.retrieve import Match, load_catalog, similar
 from listright.write_listing import Draft, write
 
@@ -225,7 +225,7 @@ def details_for(category_id: str, vec: np.ndarray) -> dict:
     for name in names:
         values = [] if name in NOT_FACT_LISTS else aspects[name]["values"]
         pick = None
-        if values and (name in PREDICTED or aspects[name]["required"]):
+        if values and len(values) <= MAX_VALUES and (name in PREDICTED or aspects[name]["required"]):
             pick = pick_aspect(vec, ours or "item", name, values)
             if name not in PREDICTED:  # zero-shot Style was right 16% of the time: offer, don't pre-fill
                 pick = replace(pick, value=None, likely=None)
