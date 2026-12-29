@@ -106,6 +106,16 @@ def build_prompt(confirmed: dict[str, str], examples: list[Match], avoid: list[s
     return prompt
 
 
+# Words that carry no fact: "This is a model…" and "The item is a model…" say the same thing.
+FILLER = {"a", "an", "the", "this", "that", "these", "it", "its", "it's", "is", "are", "was", "be", "item",
+          "product", "piece", "one", "here", "there", "of", "for", "to", "and", "with", "in", "on", "as", "which",
+          "can", "your", "you", "will", "very", "also", "just"}
+
+
+def content_words(sentence: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9']+", sentence.lower())) - FILLER
+
+
 def parse_json(text: str) -> dict | None:
     """Pull the first {...} out of the model's answer (models sometimes add ```json fences)."""
     m = re.search(r"\{.*\}", text, re.DOTALL)
@@ -167,13 +177,15 @@ def write(confirmed: dict[str, str], examples: list[Match], vocabulary: set[str]
         parsed = parse_json(llm(build_prompt(confirmed, examples, avoid, vocabulary)))
         if not parsed:
             continue
-        kept, cut_now, seen = [], [], set()
+        kept, cut_now, said = [], [], set()
         for sentence in re.split(r"(?<=[.!?])\s+", parsed["description"].strip()):
             cut = check("", sentence, confirmed, vocabulary)
             cut_now += cut
-            key = " ".join(re.findall(r"\w+", sentence.lower()))
-            if sentence and not cut and key not in seen:  # the small model sometimes says one sentence 3 times
-                seen.add(key)
+            words = content_words(sentence)
+            # The small model repeats itself, word for word (27 Dec) or with new filler (28 Dec):
+            # a sentence with no content word that wasn't already said adds nothing.
+            if sentence and not cut and not words <= said:
+                said |= words
                 kept.append(sentence)
         rejected += cut_now
         if kept:

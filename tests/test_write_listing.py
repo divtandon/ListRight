@@ -111,3 +111,12 @@ def test_a_repeated_sentence_is_kept_once_and_size_claims_are_cut():
 
 def test_the_sellers_words_name_the_item_in_the_title():
     assert fallback({"Item": "X-Wing Lamp", "Color": "Silver", "Type": "Desk Lamp"})[0] == "Silver X-Wing Lamp"
+
+
+def test_a_sentence_that_adds_nothing_new_is_dropped():
+    # Live, 28 Dec: the second sentence only swapped "This" for "The item".
+    xwing = {"Item": "Model of a Fighter Jet"}
+    d = write(xwing, [], VOCAB, llm=fake(j("This is a model of a fighter jet. The item is a model of a fighter jet.")))
+    assert d.description == "This is a model of a fighter jet."
+    d = write(xwing, [], VOCAB, llm=fake(j("This is a model of a fighter jet. It is a miniature replica of a real jet.")))
+    assert d.description == "This is a model of a fighter jet. It is a miniature replica of a real jet."  # adds words

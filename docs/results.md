@@ -384,3 +384,8 @@ jet" → title "Model of a Fighter Jet", "This is a model of a fighter jet. The 
 replica of a real fighter jet."; "x-wing lamp" → title "X-Wing Lamp", template description ("classic"
 was cut twice). Our 10 keep the formula title; the 20-item writer eval is unchanged: 13/20 descriptions
 kept, 0/20 extra title words, 0/20 repeats (4.6 s/item).
+
+Near-repeats (28 Dec): live, "This is a model of a fighter jet. The item is a model of a fighter jet."
+kept both sentences, because the repeat check compared exact words. A sentence is now dropped when it adds
+no content word (words other than fillers like "this", "the item", "is", "a") that an earlier kept
+sentence didn't already say. Writer eval re-run: unchanged, 13/20 kept, 0/20 extra title words, 0/20 repeats.
