@@ -389,3 +389,26 @@ Near-repeats (28 Dec): live, "This is a model of a fighter jet. The item is a mo
 kept both sentences, because the repeat check compared exact words. A sentence is now dropped when it adds
 no content word (words other than fillers like "this", "the item", "is", "a") that an earlier kept
 sentence didn't already say. Writer eval re-run: unchanged, 13/20 kept, 0/20 extra title words, 0/20 repeats.
+
+## Real phone photos: raw vs cut-out, and the seller's fix taps (28 Dec)
+
+`python -m listright.eval data/my_photos/eval/labels.csv` on 10 of the seller's own photos of home items
+(5 chairs, 2 lamps, 2 sofas, 1 stool; labels and photos private). Labels by the developer, from the photos;
+color only where it is clear (5 photos: gray saucer chair, black mesh chair, black LED rod lamp, 2 black
+sofas). Taps on the item (the earlier category-eval taps missed 2 chairs). The eval now reads photos
+upright, as the app does.
+
+| | Raw photo | Cut-out, one tap | Cut-out after the seller's fix taps |
+|---|---|---|---|
+| Category right, trained picker ("sure") | 10/10 | 8/10 | 10/10 |
+| Color pre-filled (sure or Check) / right | 5 / 3 | 3 / 2 | 5 / 5 |
+| Wrong "sure" answers | 0 | 2 | 0 |
+
+The cut-out's pasted-photo gain (58.9% → 92.5%) did not show here: these photos have one big item in the
+middle, so the raw photo is already easy for category. The 2 cut-out misses are the sofas: one tap cut out
+only the seat cushions (no single SAM outline had the whole sofa), and a cushion on white looks like a chair,
+so the picker was wrongly sure: the selective-prediction guarantee assumes the cut-out shows the whole item.
+The fix is the seller's extra taps (SAM takes several points, "part of it" / "not part of it"): 4–5 taps on
+the other cushions cut out the whole sofa (SOFA), and one tap on the wall behind the LED floor lamp left just
+the rod (color Black instead of Green). Color "sure" answers were never wrong. 10 photos show the failure
+mode, not a rate; the January user study is the real test.

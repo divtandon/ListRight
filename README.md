@@ -10,21 +10,35 @@ In a test on 200 catalog products, a vision AI asked "what color?" gave a color 
 
 ## What ListRight does
 
-1. **You tap the item** in your photo, and it's cut out onto white.
+1. **You tap the item** in your photo, and it's cut out onto white. If the outline is off, pick another of the outlines it found, or tap to add a missed part (a sofa's other cushions) or remove one (the wall).
 2. **It checks the photo:** blurry, too dark, or the item too small, each with what to fix.
-3. **It suggests the eBay category:** it describes the photo in words, asks eBay which categories fit, and shows the top 3. You can change the words ("x-wing lamp") and eBay is asked again. Any eBay category works.
+3. **It suggests the eBay category:** it describes the photo in words, asks eBay which categories fit the item's name, and shows the top 3. You can change the words ("x-wing lamp") and eBay is asked again. Any eBay category works.
 4. **It fills in details only from eBay's list, at three levels:** filled in when it's sure, pre-filled with a "Check" stamp when it's likely, or 2 or 3 choices to tap when it can't tell. In testing it never gave a value off eBay's list, and 88% of the colors it filled in were right.
 5. **It writes the listing from what you confirmed.** The title is built from your confirmed details, and every sentence of the description is fact-checked: 0 of 20 titles had made-up words.
 
-> **Status (Dec 2026):** live on a free Hugging Face Space (CPU and free GPU time). Every number here was measured on catalog photos; a test on 50 real phone photos is still to come. Each number has its date and method in [docs/results.md](docs/results.md).
+> **Status (Dec 2026):** live on a free Hugging Face Space (CPU and free GPU time). Most numbers are on catalog photos; the real-phone-photo test so far is small (10 home photos for details, 28 photos for categories; see below). Each number has its date and method in [docs/results.md](docs/results.md).
 
 ## How it works (technical)
 
-1. **Tap the item** → SAM 2.1 tiny returns 3 candidate masks. ListRight takes the largest one that isn't the whole scene (SAM's own top score picked only a part of the chair in 5/5 test photos), runs SAM again with that mask's box, drops specks and fills small holes (real gaps between legs stay open), and puts the item on white.
+```mermaid
+flowchart LR
+  P[Phone photo + tap] --> S[SAM 2.1: cut-out<br/>seller can pick another outline<br/>or add/remove parts]
+  S --> C[Photo checks<br/>blur, light, size]
+  S --> F[Florence-2: what is it?<br/>item words only]
+  F --> E[eBay Taxonomy API<br/>top 3 categories]
+  E --> A[eBay's details for<br/>the chosen category]
+  S --> V[SigLIP 2 vector]
+  V --> D[Pick details from eBay's list<br/>sure / Check / not sure]
+  A --> D
+  D --> W[Seller confirms] --> T[Title formula +<br/>Qwen3.5-0.8B description<br/>every sentence fact-checked]
+  V --> R[pgvector: 5 similar catalog products] --> T
+```
+
+1. **Tap the item** → SAM 2.1 tiny returns 3 candidate masks. ListRight takes the largest one that isn't the whole scene (SAM's own top score picked only a part of the chair in 5/5 test photos), runs SAM again with that mask's box, drops specks and fills small holes (real gaps between legs stay open), and puts the item on white. From one tap SAM can't tell "the chair" from "the chair and the wall" (its own scores rate both the same), so the seller sees the other outlines as small previews, and can tap more points: "part of it" or "not part of it". A sofa needs this: one tap gets one cushion.
 2. **Photo check** → blurry (Laplacian variance), too dark / washed out (brightness and clipped pixels), too small (resolution), item tiny in the frame (mask area). Each problem has a plain reason.
-3. **Category** → Florence-2 base captions the whole photo and the cut-out; each caption goes to eBay's Taxonomy API (`getCategorySuggestions`), and the top 3 of both are shown. On 28 real photos the right category was in the top 3 about 17 times (SigLIP against all 15,111 category names: 5). eBay's details for the chosen category come from `getItemAspectsForCategory`, cached; required ones must be filled before writing.
+3. **Category** → Florence-2 base captions the whole photo and the cut-out; the item's words from each ("A bathroom scale sitting on a tiled floor…" → "bathroom scale") go to eBay's Taxonomy API (`getCategorySuggestions`), and the top 3 are shown. eBay's search is by keyword, so the whole sentence let the scene win (Art Prints for a scale). On 28 real photos the right category came first 17 times (whole sentences: 10; SigLIP against all 15,111 category names: 4). eBay's details for the chosen category come from `getItemAspectsForCategory`, cached; required ones must be filled before writing.
 4. **Listing details** → SigLIP 2 compares the cut-out with a caption for every value on eBay's list for that category ("a photo of a black chair"). For category and color, a linear correction learned from labelled catalog photos is added and the scores become probabilities. It fills a field only above a threshold chosen so that at most 10% of answers are wrong (Clopper-Pearson bound on a calibration split); otherwise it offers a **conformal prediction set**, a short list that held the right value ~94% of the time on held-out products. Between "sure" and "not sure" is a **likely** band (at most 25% wrong over sure + likely), shown pre-filled with a Check stamp; for color that takes pre-filled answers from about half of products to about 96%. Type is trained per category from labels found in product names and is never marked sure, because those labels are noisy; Material uses a simpler margin rule; Style isn't guessed (it was right 16% of the time). The output can only ever be a value from eBay's list.
-5. **Title + description (RAG)** → the 5 most similar products from a 6,363-product catalog are wording examples (their brands, colors and numbers are removed first). The title is a formula of the confirmed details (Color + Material + Type): a small open LLM (Qwen3.5-0.8B) kept adding details nobody confirmed, and a 2B model was no better. The LLM writes the description from confirmed details only, and `title_check.py` cuts any sentence with a fact word or number the seller didn't confirm (one retry, then a plain template). Details the similar products have become suggestions that show their source.
+5. **Title + description (RAG)** → outside the 10 home categories, the seller's "What is it?" words name the item (the category name "Desk & Shelf Models" once made the writer call an X-wing model furniture). For the 10: the 5 most similar products from a 6,363-product catalog are wording examples (their brands, colors and numbers are removed first). The title is a formula of the confirmed details (Color + Material + Type): a small open LLM (Qwen3.5-0.8B) kept adding details nobody confirmed, and a 2B model was no better. The LLM writes the description from confirmed details only, and `title_check.py` cuts any sentence with a fact word or number the seller didn't confirm (one retry, then a plain template). Details the similar products have become suggestions that show their source.
 
 ## Results so far
 
@@ -37,6 +51,16 @@ In a test on 200 catalog products, a vision AI asked "what color?" gave a color 
 
 The cut-out matches the true outline with a median IoU of 0.94. Measuring it found a bug in my own cleanup step (it dropped the other jars of a set and filled the gaps between stool legs: 0.87 before the fix). Most remaining mistakes start with a cut-out that also took the sofa or chair the item touches: [docs/failure-modes.md](docs/failure-modes.md). Design and trade-offs: [docs/design.md](docs/design.md).
 
+
+**On real phone photos (small test, 28 Dec).** 10 of my own photos of home items (5 chairs, 2 lamps, 2 sofas, 1 stool), labelled by me; color only where it is clear (5 photos):
+
+| | Raw photo | Cut-out, one tap | Cut-out after the seller's fix taps |
+|---|---|---|---|
+| Category right ("sure" answers) | 10/10 | 8/10 | **10/10** |
+| Color pre-filled (sure or Check) and right | 3 of 5 | 2 of 3 | **5 of 5** |
+| "Sure" answers that were wrong | 0 | 2 (sofas called chairs) | 0 |
+
+The pasted-photo headline above did not carry over to one tap on real photos: the 2 misses are sofas, where one tap cut out only the seat cushions and a cushion on white looks like a chair, so the picker was wrongly *sure*. With extra taps on the other cushions (and one tap to remove the wall behind an LED floor lamp) every answer was right. 10 photos is far too few for percentages; it shows the failure, not a rate.
 
 **"Not sure" makes answers more trustworthy.** Category on 200 clean ABO product photos:
 
@@ -115,7 +139,8 @@ Listed honestly as they are found:
 - **Scope:** any eBay category can be listed, but the trained, measured parts (sure / likely / not sure, catalog examples for the description) cover only 10 home and furniture categories (chair, sofa, rug, table, wall art, lamp, planter, jar, stool, pillow). Elsewhere, Color and Type are only ever "Check" suggestions, and other details are the seller's to pick from eBay's list.
 - **Category from the photo is right in the top 3 only about 6 times in 10** (28 real photos). The seller's words fix most of the rest; the box is there for that.
 - **eBay limits:** without eBay keys (or over the daily lookup budget), categories come from a plain word search of eBay's category names, which misses synonyms.
-- **Numbers so far are on clean catalog photos.** Real phone photos with messy backgrounds will score lower; the 50-photo eval measures that.
+- **Most numbers are on catalog photos.** The real-photo test is 10 home photos (details) and 28 photos (categories), labelled by me: enough to find failures (sofas), not to give rates.
+- **One tap isn't always enough:** items made of separate parts (a sofa's cushions) and thin or see-through items (a bike frame, a glass scale) need the seller's extra taps or another outline; with one tap the cut-out can make the picker wrongly sure.
 - **Color is weak** (see above).
 - **"Standard" is not "required":** for most details (color, type, style) eBay marks its list as recommended (`FREE_TEXT`), so sellers *may* type other words. ListRight sticks to the list because buyers filter by those values; a listing that says "Charcoal" never shows up for buyers who tick "Gray".
 - **Look-alike categories get confused:** table vs stool, pillow vs sofa, rug vs sofa.
