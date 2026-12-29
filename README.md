@@ -1,6 +1,7 @@
 # ListRight
 
-**Try it:** https://divtandon-listright.hf.space (the sample photo needs no account).
+**Try it:** https://divtandon-listright.hf.space (the sample photo needs no account).  
+**Project report:** [docs/project-report.md](docs/project-report.md) (problem, approach, measured results, limitations).
 
 ![ListRight on the sample photo: tap the lamp, it is cut out, the eBay category and filter details are filled in, and the description leaves out details copied from similar products](docs/demo.gif)
 
