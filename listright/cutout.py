@@ -6,6 +6,7 @@ specks with OpenCV -> composite onto white and crop.
 Images are OpenCV BGR uint8 arrays everywhere in this package.
 """
 
+from collections.abc import Sequence
 from functools import cache
 
 import cv2
@@ -44,8 +45,8 @@ def segment(image: np.ndarray, x: int, y: int, box_pass: bool = True) -> np.ndar
     return segment_options(image, x, y, box_pass)[0]
 
 
-def segment_options(image: np.ndarray, x: int, y: int, box_pass: bool = True,
-                    choice: int | None = None) -> tuple[np.ndarray, list[tuple[int, np.ndarray]], int]:
+def segment_options(image: np.ndarray, x: int, y: int, box_pass: bool = True, choice: int | None = None,
+                    more: Sequence[tuple[int, int, int]] = ()) -> tuple[np.ndarray, list[tuple[int, np.ndarray]], int]:
     """Tap -> (mask, outline options, index used). The options are SAM's other answers for the same tap.
 
     From one tap SAM can't tell "the whole chair" from "the chair and the wall" (28 Dec: its own
@@ -58,18 +59,23 @@ def segment_options(image: np.ndarray, x: int, y: int, box_pass: bool = True,
        the item is, so it stops leaking into the wall and finds the base and
        wheels that the tap-only mask dropped (IMG_7512: 23.8% -> 28.0% of the photo).
     box_pass=False stops after pass 1 (scripts/mask_eval.py measures what pass 2 adds).
+    more: the seller's extra taps, (x, y, 1 = "this is part of it" / 0 = "this is not"). One tap gets one
+    cushion of a sofa (28 Dec, real photos); taps on the other cushions add them, a tap on the wall
+    removes it. With extra taps SAM's answer is no longer ambiguous, so it gives one mask, not three.
     """
     model, processor = _sam()
     rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     # Nesting: image -> object -> point -> (x, y). Label 1 = "this is the item".
-    tap = {"input_points": [[[[x, y]]]], "input_labels": [[[1]]]}
+    tap = {"input_points": [[[[x, y]] + [[mx, my] for mx, my, _ in more]]],
+           "input_labels": [[[1] + [label for _, _, label in more]]]}
     inputs = processor(images=rgb, **tap, return_tensors="pt")
     sizes = inputs["original_sizes"]
     with torch.inference_mode():
         emb = model.get_image_embeddings(inputs["pixel_values"])
-        out = model(image_embeddings=emb, input_points=inputs["input_points"], input_labels=inputs["input_labels"])
+        out = model(image_embeddings=emb, input_points=inputs["input_points"], input_labels=inputs["input_labels"],
+                    multimask_output=not more)
         masks = processor.post_process_masks(out.pred_masks, sizes)[0][0].numpy().astype(bool)
-        used = pick_index(masks, out.iou_scores[0, 0].numpy()) if choice is None else choice
+        used = 0 if more else pick_index(masks, out.iou_scores[0, 0].numpy()) if choice is None else choice
         if not box_pass:
             return masks[used], distinct_options(masks), used
 
@@ -188,8 +194,9 @@ def cut_out(image: np.ndarray, x: int, y: int) -> tuple[np.ndarray, np.ndarray]:
     return cut_out_options(image, x, y)[:2]
 
 
-def cut_out_options(image: np.ndarray, x: int, y: int, choice: int | None = None):
+def cut_out_options(image: np.ndarray, x: int, y: int, choice: int | None = None,
+                    more: Sequence[tuple[int, int, int]] = ()):
     """Like cut_out, plus the outline options as (index, small preview) and the index used."""
-    raw, options, used = segment_options(image, x, y, choice=choice)
+    raw, options, used = segment_options(image, x, y, choice=choice, more=more)
     mask = clean_mask(raw)
     return on_white(image, mask), mask, [(i, preview(image, m)) for i, m in options], used

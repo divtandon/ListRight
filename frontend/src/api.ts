@@ -183,24 +183,28 @@ const UploadTicket = z.discriminatedUnion('enabled', [
 ])
 
 /** Photo straight to storage with a presigned URL, then analyze it by key; without storage, send it to the API. */
-const outline = (choice?: number) => (choice === undefined ? '' : `&choice=${choice}`)
+/** A tap after the first: label 1 = "this is part of the item", 0 = "this is not". */
+export type ExtraTap = { x: number; y: number; label: 0 | 1 }
+const outline = (choice?: number, more: ExtraTap[] = []) =>
+  (choice === undefined ? '' : `&choice=${choice}`) +
+  (more.length ? `&more=${more.map((t) => `${t.x},${t.y},${t.label}`).join(';')}` : '')
 
-export async function analyze(photo: File, x: number, y: number, choice?: number) {
+export async function analyze(photo: File, x: number, y: number, choice?: number, more: ExtraTap[] = []) {
   const type = photo.type || 'application/octet-stream'
   const ticket = await request(`/uploads?content_type=${encodeURIComponent(type)}&size=${photo.size}`, UploadTicket, { method: 'POST' })
   if (!ticket.enabled) {
-    return request(`/analyze?x=${x}&y=${y}${outline(choice)}`, Listing, { method: 'POST', headers: { 'Content-Type': type }, body: photo })
+    return request(`/analyze?x=${x}&y=${y}${outline(choice, more)}`, Listing, { method: 'POST', headers: { 'Content-Type': type }, body: photo })
   }
   // No Authorization header: the signature in the URL is the permission, for this one file only.
   const put = await fetch(ticket.url, { method: 'PUT', headers: ticket.headers, body: photo }).catch(() => null)
   if (!put?.ok) throw new Error("Couldn't upload the photo. Check your connection and try again.")
-  return request(`/analyze?x=${x}&y=${y}${outline(choice)}&key=${encodeURIComponent(ticket.key)}`, Listing, { method: 'POST' })
+  return request(`/analyze?x=${x}&y=${y}${outline(choice, more)}&key=${encodeURIComponent(ticket.key)}`, Listing, { method: 'POST' })
 }
 
 /** The server's own sample photo: anyone can try it, no account or upload needed. */
 export const SAMPLE_URL = `${API_URL}/sample.jpg`
-export const analyzeSample = (x: number, y: number, choice?: number) =>
-  request(`/analyze?x=${x}&y=${y}${outline(choice)}&sample=true`, Listing, { method: 'POST' })
+export const analyzeSample = (x: number, y: number, choice?: number, more: ExtraTap[] = []) =>
+  request(`/analyze?x=${x}&y=${y}${outline(choice, more)}&sample=true`, Listing, { method: 'POST' })
 
 export const findCategories = (words: string) =>
   request(`/categories?q=${encodeURIComponent(words.slice(0, 100))}`, z.array(EbayCategory))

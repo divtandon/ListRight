@@ -59,7 +59,7 @@ def stub_models(monkeypatch, img, category):
     from listright import ebay
     from listright.pick_details import Pick
     monkeypatch.setattr(pipeline, "cut_out_options",
-                        lambda image, x, y, choice=None: (img, np.ones(img.shape[:2], bool), [(0, img)], choice or 0))
+                        lambda image, x, y, choice=None, more=(): (img, np.ones(img.shape[:2], bool), [(0, img)], choice or 0))
     monkeypatch.setattr(pipeline, "check_photo", lambda image, mask: [])
     monkeypatch.setattr(pipeline, "image_vector", lambda pil: np.zeros(768))
     monkeypatch.setattr(pipeline, "caption", lambda pil: "a lamp on a stand")

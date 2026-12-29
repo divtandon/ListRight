@@ -208,6 +208,25 @@ describe('App', () => {
     expect(String(again[0])).toMatch(/\/analyze\?x=\d+&y=\d+&choice=2$/) // same tap, other outline
   })
 
+  it('adds and removes parts with extra taps, keeping the old cut-out while it cuts again', async () => {
+    let calls = 0
+    let finish: (r: Response) => void = () => {}
+    const user = setup(() => (++calls === 1 ? Promise.resolve(ok(listing)) : new Promise<Response>((r) => { finish = r })))
+    await pickAndTap(user)
+    await user.click(await screen.findByRole('button', { name: 'Add a part' }))
+    await user.click(screen.getByRole('button', { name: 'Tap a part the cut-out missed' }))
+    await user.click(screen.getByRole('button', { name: '× Remove a part' }))
+    await user.click(screen.getByRole('button', { name: "Tap something that isn't part of the item" }))
+    await user.click(screen.getByRole('button', { name: 'Cut it out again' }))
+
+    expect(screen.getByAltText(/cut out onto a white background/)).toBeInTheDocument() // no jump back to the photo
+    expect(screen.getByRole('status')).toHaveTextContent('Cutting it out again')
+    const again = vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('/analyze'))[1]
+    expect(String(again[0])).toMatch(/&more=\d+,\d+,1;\d+,\d+,0$/) // one tap to add, one to remove
+    finish(ok(listing))
+    expect(await screen.findByRole('button', { name: 'Add a part' })).toBeInTheDocument()
+  })
+
   it('offers no outlines when SAM had only the one it used', async () => {
     const user = setup(async () => ok({ ...listing, outline: 0, outlines: [{ index: 0, jpeg: 'AAAA' }] }))
     await pickAndTap(user)

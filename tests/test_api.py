@@ -82,7 +82,7 @@ class FakeDB:
         yield type("Conn", (), {"execute": lambda self, q: None})()
 
 
-def fake_run(image, x, y, search, write_draft=True, timings=None, choice=None):
+def fake_run(image, x, y, search, write_draft=True, timings=None, choice=None, more=()):
     white = np.full((20, 20, 3), 255, np.uint8)
     return Listing(problems=[], cutout=white,
                    category=Pick("CHAIR", 0.1, float("inf"), None), details={}, matches=[],
@@ -108,6 +108,16 @@ def test_analyze_returns_listing(monkeypatch):
     assert body["draft"]["title"] == "Black Chair"
     assert body["cutout_jpeg"]
     assert [o["index"] for o in body["outlines"]] == [0, 2] and all(o["jpeg"] for o in body["outlines"])
+
+
+def test_analyze_takes_the_sellers_extra_taps(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(api.pipeline, "run", lambda *a, more=(), **k: seen.update(more=more) or fake_run(*a, **k))
+    assert client.post("/analyze?x=5&y=5&more=1,2,1;30,20,0", content=jpeg(40, 30)).status_code == 200
+    assert seen["more"] == ((1, 2, 1), (30, 20, 0))
+    assert client.post("/analyze?x=5&y=5&more=1,2,7", content=jpeg(40, 30)).status_code == 422     # label is 0 or 1
+    assert client.post("/analyze?x=5&y=5&more=" + ";".join(["1,1,1"] * 9), content=jpeg(40, 30)).status_code == 422
+    assert client.post("/analyze?x=5&y=5&more=99,2,1", content=jpeg(40, 30)).status_code == 422   # off the photo
 
 
 def test_analyze_cuts_out_the_outline_the_seller_picked(monkeypatch):

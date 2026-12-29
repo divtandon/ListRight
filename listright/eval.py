@@ -16,7 +16,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from listright.embed import embed_texts
 from listright.pick_details import CATEGORY_WORDS, MIN_MARGIN, choose, choose_trained, image_vector, prompts
@@ -41,7 +41,8 @@ def evaluate(rows: list[dict], base: Path, margins: list[float], colors: list[st
 
     variants: dict[str, list[tuple[np.ndarray, dict]]] = {"raw photo": [], "cut-out": []}
     for r in rows:
-        bgr = cv2.imread(str(base / r["image"]))
+        with Image.open(base / r["image"]) as im:  # upright, as the app reads phone photos
+            bgr = cv2.cvtColor(np.asarray(ImageOps.exif_transpose(im).convert("RGB")), cv2.COLOR_RGB2BGR)
         variants["raw photo"].append((image_vector(Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))), r))
         if r.get("x") and r.get("y"):
             white, _ = cut_out(bgr, int(r["x"]), int(r["y"]))

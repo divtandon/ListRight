@@ -122,6 +122,16 @@ html { font-size: clamp(16px, 0.4vw + 11px, 19px); }
 .outlines button { padding: 0; width: 4.5rem; height: 4.5rem; border: 2px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; overflow: hidden; }
 .outlines button[aria-pressed='true'] { border-color: var(--ink); cursor: default; }
 .outlines img { width: 100%; height: 100%; object-fit: contain; }
+.fix { margin: 0; color: var(--muted); font-size: 0.95rem; }
+.fix .link { font-weight: 700; }
+.mark { position: absolute; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; margin: -0.95rem 0 0 -0.95rem; border-radius: 50%; border: 2px solid #fff; color: #fff; font: 700 1.2rem/1 system-ui, sans-serif; pointer-events: none; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
+.mark.add { background: var(--sure); }
+.mark.remove { background: var(--ask); }
+.fix-bar { display: grid; gap: 0.6rem; }
+.fix-mode { display: flex; gap: 0.5rem; }
+.fix-mode button { padding: 0.45rem 0.8rem; border: 2px solid var(--line); border-radius: 999px; background: #fff; font-weight: 700; cursor: pointer; }
+.fix-mode button[aria-pressed='true'] { border-color: var(--ink); background: var(--ink); color: #fff; }
+.fix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .redo { display: flex; align-items: center; gap: 0.75rem; color: var(--muted); font-size: 0.95rem; }
 .redo img { flex: none; width: 2.75rem; height: 3.6rem; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 .redo .link { font-weight: 700; }

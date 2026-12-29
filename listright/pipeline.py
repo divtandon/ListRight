@@ -106,7 +106,7 @@ def timed(timings: dict, step: str):
 
 
 def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = True,
-        timings: dict | None = None, choice: int | None = None) -> Listing:
+        timings: dict | None = None, choice: int | None = None, more: tuple = ()) -> Listing:
     """search(vec, k, category) -> list[Match]: in-memory NumPy by default; the API passes pgvector.
 
     write_draft=False: the web page writes the title later, after the seller confirms the details.
@@ -114,7 +114,7 @@ def run(image: np.ndarray, x: int, y: int, search=similar, write_draft: bool = T
     """
     t = {} if timings is None else timings
     with timed(t, "cutout"):
-        white, mask, outlines, outline = cut_out_options(image, x, y, choice)
+        white, mask, outlines, outline = cut_out_options(image, x, y, choice, more)
     with timed(t, "checks"):
         problems = check_photo(image, mask)
     cut_pil = Image.fromarray(cv2.cvtColor(white, cv2.COLOR_BGR2RGB))

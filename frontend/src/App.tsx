@@ -9,7 +9,10 @@ import { DetailRow, TextRow } from './DetailRow'
 import { ListingPreview } from './ListingPreview'
 
 type Photo = { name: string; url: string; file?: File } // no file: the server's sample photo
-type Tap = { x: number; y: number; shownX: number; shownY: number; choice?: number } // photo pixels + percent of shown size; choice = SAM outline
+type Spot = { x: number; y: number; shownX: number; shownY: number } // photo pixels + percent of shown size
+type Mark = Spot & { label: 0 | 1 } // an extra tap: 1 = part of the item, 0 = not
+type Tap = Spot & { choice?: number; more?: Mark[] } // choice = one of SAM's outlines; more = the seller's fixes
+const MAX_MARKS = 8 // the server takes up to 8 extra taps
 
 /** Anyone sees why ListRight exists and can try the sample photo; your own photo and saving need an account. */
 export default function App() {
@@ -82,6 +85,9 @@ export default function App() {
 function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => void; sample?: boolean; onOwn?: () => void }) {
   const [photo, setPhoto] = useState<Photo | null>(sample ? { name: 'sample photo: a floor lamp', url: SAMPLE_URL } : null)
   const [tap, setTap] = useState<Tap | null>(null)
+  const [last, setLast] = useState<Listing | null>(null) // stays on screen while a fix is cut out again
+  const [fixing, setFixing] = useState<'add' | 'remove' | null>(null) // tapping parts to add or remove
+  const [marks, setMarks] = useState<Mark[]>([])
   const [what, setWhat] = useState('') // the seller's words for the item; starts as what ListRight saw
   const [words, setWords] = useState('') // `what`, once typing pauses
   const [picked, setPicked] = useState<EbayCategory | null>(null) // a category the seller chose
@@ -90,8 +96,11 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
   const group = useId()
 
   const run = useMutation({
-    mutationFn: (t: Tap) => (photo?.file ? analyze(photo.file, t.x, t.y, t.choice) : analyzeSample(t.x, t.y, t.choice)),
+    mutationFn: (t: Tap) => (photo?.file
+      ? analyze(photo.file, t.x, t.y, t.choice, t.more)
+      : analyzeSample(t.x, t.y, t.choice, t.more)),
     onSuccess: (listing: Listing) => {
+      setLast(listing)
       setWhat(listing.caption)
       setWords(listing.caption)
       setPicked(null)
@@ -100,7 +109,19 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
     },
     onError,
   })
-  const result = run.data
+  const result = run.data ?? last
+  const refining = run.isPending && !!last
+  function startOver() {
+    run.reset()
+    write.reset()
+    setLast(null)
+    setFixing(null)
+    setMarks([])
+  }
+  function cutAgain(t: Tap) {
+    setFixing(null)
+    run.mutate(t)
+  }
 
   // eBay is asked again only after typing pauses, and only for words the seller changed.
   useEffect(() => {
@@ -157,8 +178,7 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
     if (!file) return
     setPhoto({ name: file.name, file, url: URL.createObjectURL(file) })
     setTap(null)
-    run.reset()
-    write.reset()
+    startOver()
   }
 
   function onTap(event: MouseEvent<HTMLButtonElement>) {
@@ -169,6 +189,10 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
     const [cx, cy] = event.detail === 0 ? [box.left + box.width / 2, box.top + box.height / 2] : [event.clientX, event.clientY]
     const { x, y } = toPhotoPixels(cx, cy, box, { width: el.naturalWidth, height: el.naturalHeight })
     const t = { x, y, shownX: (100 * (cx - box.left)) / box.width, shownY: (100 * (cy - box.top)) / box.height }
+    if (fixing) {
+      if (marks.length < MAX_MARKS) setMarks((m) => [...m, { ...t, label: fixing === 'add' ? 1 : 0 }])
+      return
+    }
     setTap(t)
     run.mutate(t)
   }
@@ -193,28 +217,36 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
           </label>
         )}
 
-        {photo && result?.cutout_jpeg ? (
+        {photo && result?.cutout_jpeg && !fixing ? (
           <>
-            <div className="studio">
+            <div className="studio" aria-busy={refining}>
               <img className="cutout" src={`data:image/jpeg;base64,${result.cutout_jpeg}`} alt="The item cut out onto a white background" />
             </div>
-            {tap && result.outlines.some((o) => o.index !== result.outline) && (
+            {refining && <p className="status" role="status">Cutting it out again…</p>}
+            {tap && !refining && result.outlines.some((o) => o.index !== result.outline) && (
               <div className="outlines" role="group" aria-label="Other outlines of the item">
                 <p>Not the right outline? Pick the one that's your item:</p>
                 {result.outlines.map((o) => (
                   <button key={o.index} type="button" aria-pressed={o.index === result.outline}
                     aria-label={o.index === result.outline ? 'Outline shown now' : `Use outline ${o.index + 1}`}
-                    onClick={() => o.index !== result.outline && run.mutate({ ...tap, choice: o.index })}>
+                    onClick={() => { if (o.index !== result.outline) { setMarks([]); cutAgain({ ...tap, choice: o.index, more: [] }) } }}>
                     <img src={`data:image/jpeg;base64,${o.jpeg}`} alt="" />
                   </button>
                 ))}
               </div>
             )}
+            {tap && !refining && (
+              <p className="fix">
+                Part missing, or something extra?{' '}
+                <button type="button" className="link" onClick={() => setFixing('add')}>Add a part</button> or{' '}
+                <button type="button" className="link" onClick={() => setFixing('remove')}>remove one</button>
+              </p>
+            )}
             <p className="redo">
               <img src={photo.url} alt="" />
               <span>
-                Wrong part cut out?{' '}
-                <button type="button" className="link" onClick={() => { run.reset(); write.reset() }}>Tap a different spot</button>
+                Wrong item cut out?{' '}
+                <button type="button" className="link" onClick={startOver}>Tap a different spot</button>
                 {anotherPhoto && <> or {anotherPhoto}</>}
               </span>
             </p>
@@ -222,10 +254,37 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
         ) : photo && (
           <>
             <button type="button" className="tap-target" onClick={onTap} disabled={run.isPending}
-              aria-label="Tap the item you are selling (Enter uses the middle of the photo)">
+              aria-label={fixing === 'add' ? 'Tap a part the cut-out missed'
+                : fixing === 'remove' ? "Tap something that isn't part of the item"
+                : 'Tap the item you are selling (Enter uses the middle of the photo)'}>
               <img ref={img} src={photo.url} alt="" />
               {tap && <span className="tap-dot" style={{ left: `${tap.shownX}%`, top: `${tap.shownY}%` }} />}
+              {fixing && marks.map((m, i) => (
+                <span key={i} className={m.label ? 'mark add' : 'mark remove'} style={{ left: `${m.shownX}%`, top: `${m.shownY}%` }}>
+                  {m.label ? '+' : '×'}
+                </span>
+              ))}
             </button>
+            {fixing && tap ? (
+              <div className="fix-bar">
+                <div className="fix-mode" role="group" aria-label="What a tap does">
+                  <button type="button" aria-pressed={fixing === 'add'} onClick={() => setFixing('add')}>+ Add a part</button>
+                  <button type="button" aria-pressed={fixing === 'remove'} onClick={() => setFixing('remove')}>× Remove a part</button>
+                </div>
+                <p className="status" role="status">
+                  {marks.length >= MAX_MARKS ? `That's the most taps (${MAX_MARKS}). Cut it out again to see the result.`
+                    : fixing === 'add' ? 'Tap each part the cut-out missed, like the other cushions of a sofa.'
+                    : "Tap what isn't part of the item, like the wall or the floor."}
+                </p>
+                <div className="fix-actions">
+                  <button type="button" className="primary" disabled={!marks.length} onClick={() => cutAgain({ ...tap, more: marks })}>
+                    Cut it out again
+                  </button>
+                  {marks.length > 0 && <button type="button" className="link" onClick={() => setMarks((m) => m.slice(0, -1))}>Undo last tap</button>}
+                  <button type="button" className="link" onClick={() => { setFixing(null); setMarks(tap.more ?? []) }}>Cancel</button>
+                </div>
+              </div>
+            ) : (
             <div className="stage-bar">
               <p className="status" role="status">
                 {run.isPending ? 'Cutting out the item and working out what it is…'
@@ -233,6 +292,7 @@ function Lister({ onError, sample = false, onOwn }: { onError: (e: Error) => voi
               </p>
               {anotherPhoto}
             </div>
+            )}
           </>
         )}
         {sample && (
