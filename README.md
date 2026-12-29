@@ -2,6 +2,10 @@
 
 **Try it:** https://divtandon-listright.hf.space (the sample photo needs no account).
 
+![ListRight on the sample photo: tap the lamp, it is cut out, the eBay category and filter details are filled in, and the description leaves out details copied from similar products](docs/demo.gif)
+
+*Recorded on the live site with the sample photo (a catalog lamp from Amazon Berkeley Objects, CC BY 4.0, pasted into a room photo). Model steps run on a free CPU, so each one takes a few seconds; the GIF shows the screens, not real-time speed.*
+
 ## The problem
 
 eBay buyers don't scroll through everything; they filter: Color = Black, Type = Floor Lamp. An item shows up under a filter only when its listing uses eBay's own value for that detail. Sellers type these details by hand or ask an AI tool, and both often give words the filters don't use ("wood", "cream", "grey" instead of Brown, Beige, Gray) or confident guesses that are wrong. Either way, the buyers looking for exactly that item never see it, or it's described wrongly. A messy phone photo, with a room behind the item, makes both worse.
