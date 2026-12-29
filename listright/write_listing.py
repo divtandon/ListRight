@@ -20,7 +20,7 @@ from functools import cache
 import torch
 
 from listright.retrieve import Match
-from listright.title_check import CLAIM_WORDS, Invented, check
+from listright.title_check import CLAIM_WORDS, Invented, _norm, check
 
 # Writer model: decided 27 Dec (Qwen3.5-0.8B leads: 18 tok/s, clean JSON in timing tests).
 # LISTRIGHT_WRITER overrides it, so the eval can compare models without code changes.
@@ -116,6 +116,16 @@ def content_words(sentence: str) -> set[str]:
     return set(re.findall(r"[a-z0-9']+", sentence.lower())) - FILLER
 
 
+def copied(sentence: str, examples: list[Match], confirmed: dict[str, str]) -> list[Invented]:
+    """Two-word phrases lifted from a similar product's name that the seller never confirmed.
+    The sample lamp got "a cut-out design and a swing arm" from two neighbours' titles (28 Dec)."""
+    names = " ".join(_norm(m.item_name) for m in examples)  # names stay apart: _norm pads with spaces
+    backed = _norm(" ".join(confirmed.values()))
+    words = _norm(sentence).split()
+    return [Invented(f"{a} {b}", "description") for a, b in zip(words, words[1:])
+            if a not in FILLER and b not in FILLER and f" {a} {b} " in names and f" {a} {b} " not in backed]
+
+
 def parse_json(text: str) -> dict | None:
     """Pull the first {...} out of the model's answer (models sometimes add ```json fences)."""
     m = re.search(r"\{.*\}", text, re.DOTALL)
@@ -179,7 +189,7 @@ def write(confirmed: dict[str, str], examples: list[Match], vocabulary: set[str]
             continue
         kept, cut_now, said = [], [], set()
         for sentence in re.split(r"(?<=[.!?])\s+", parsed["description"].strip()):
-            cut = check("", sentence, confirmed, vocabulary)
+            cut = check("", sentence, confirmed, vocabulary) + copied(sentence, examples, confirmed)
             cut_now += cut
             words = content_words(sentence)
             # The small model repeats itself, word for word (27 Dec) or with new filler (28 Dec):

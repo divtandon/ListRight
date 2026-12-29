@@ -390,6 +390,15 @@ kept both sentences, because the repeat check compared exact words. A sentence i
 no content word (words other than fillers like "this", "the item", "is", "a") that an earlier kept
 sentence didn't already say. Writer eval re-run: unchanged, 13/20 kept, 0/20 extra title words, 0/20 repeats.
 
+Copied phrases (28 Dec): the live sample lamp's description read "with a cut-out design and a swing arm".
+The lamp has neither; both came from the names of two similar catalog products ("Cut-Out Living Room Standing
+Floor Lamp", "Swing-Arm Floor Lamp"). They passed the fact check because they are not eBay values or claim
+words. Now any two-word phrase from a similar product's name that the confirmed details don't contain cuts the
+sentence ("floor lamp" stays when Type is Floor Lamp). Writer eval re-run: **13/20 → 10/20 descriptions kept**,
+0/20 extra title words, 0/20 repeats, 4.1 s/item. The three that now use the plain template had copied
+"high back", "counter height", "woven tufted" (stools), "runner rug", "wooden door" and "old city" (wall art):
+details nobody confirmed. Fewer descriptions, but none of them claim parts the item may not have.
+
 ## Real phone photos: raw vs cut-out, and the seller's fix taps (28 Dec)
 
 `python -m listright.eval data/my_photos/eval/labels.csv` on 10 of the seller's own photos of home items

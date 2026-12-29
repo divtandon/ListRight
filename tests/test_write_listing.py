@@ -120,3 +120,14 @@ def test_a_sentence_that_adds_nothing_new_is_dropped():
     assert d.description == "This is a model of a fighter jet."
     d = write(xwing, [], VOCAB, llm=fake(j("This is a model of a fighter jet. It is a miniature replica of a real jet.")))
     assert d.description == "This is a model of a fighter jet. It is a miniature replica of a real jet."  # adds words
+
+
+def test_phrases_copied_from_similar_products_are_cut():
+    # Live sample, 28 Dec: "with a cut-out design and a swing arm" came from two neighbours' titles.
+    lamps = [Match("L1", "LAMP", "Stone & Beam Modern Metal Cut-Out Living Room Standing Floor Lamp", "", "", "", "", "", "", 0.9),
+             Match("L2", "LAMP", "Ravenna Home Single-Light Swing-Arm Floor Lamp with Beige Linen Shade", "", "", "", "", "", "", 0.9)]
+    confirmed = {"Brand": "Unbranded", "Color": "Black", "Type": "Floor Lamp"}
+    d = write(confirmed, lamps, VOCAB, llm=fake(j(
+        "An unbranded black floor lamp with a cut-out design and a swing arm. It is finished in black.")))
+    assert d.description == "It is finished in black."                 # "floor lamp" is confirmed, so it may stay
+    assert {"cut out", "swing arm"} <= {r.term for r in d.rejected}
